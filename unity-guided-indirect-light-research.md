@@ -1,5 +1,7 @@
 # Unity-guided research into indirect-light noise
 
+The 26 November 2026 [directional light volume decision](directional-light-volume) supersedes the diffuse-ray and rough-reflection proposals below. The screen tracer supplies glossy reflections.
+
 Date: November 5, 2026, America/New_York.
 Status: research and discussion, not an accepted renderer redesign.
 Research ticket: `tiunr-9b7v`, child of image-quality ticket `ter-icn3`.

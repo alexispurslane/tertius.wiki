@@ -1,5 +1,7 @@
 # Bounce-light confidence (Design A, with evidence from the rays)
 
+The 26 November 2026 [directional light volume decision](directional-light-volume) supersedes the diffuse-ray and rough-reflection proposals below. The screen tracer supplies glossy reflections.
+
 Ticket `t7-3e22`, under the epic `ter-8hyd` ([renderer-finish.md](renderer-finish)). Branch `t7-3e22-retained-deviation`.
 
 - This design folds in `ter-18hc` (the clamp on evidence) and `ter-wkvw` (the light-age cut of the bounce history). Both merge once with it.

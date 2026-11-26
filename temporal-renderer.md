@@ -1,5 +1,7 @@
 # The temporal renderer
 
+The 26 November 2026 [directional light volume decision](directional-light-volume) supersedes the diffuse-ray and rough-reflection proposals below. The screen tracer supplies glossy reflections.
+
 Ticket: `ter-vges`, the design of epic `ter-89xq`. The user decided on 2026-11-02 that the renderer moves from spatial reuse to temporal reuse. This document says what to build, and its last section gives the order of the work as a list of tickets.
 
 ## Goal
