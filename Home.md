@@ -6,6 +6,7 @@ The wiki holds Tertius design documents. GitHub Issues and the [Tertius project]
 |---|---|
 | Ambient occlusion | [[ambient-occlusion]] |
 | Anti-aliasing | [[anti-aliasing]] |
+| Art direction: the three looks | [[art-direction]] |
 | Asset pipeline | [[asset-pipeline]] |
 | The atmosphere: a painted sky, haze and a sun tint per planet | [[atmosphere]] |
 | Automatic exposure | [[auto-exposure]] |
