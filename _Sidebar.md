@@ -47,6 +47,7 @@
 - [[Cohesion through properties and helpers, with explicit applicability|state-cohesion-and-applicability]]
 - [[The light at a hit under the camera's jitter (t0-qwx8)|sub-pixel-strips]]
 - [[Dynamic diffuse lighting and rough reflections|directional-light-volume]]
+- [[Walls in the light volume|light-volume-walls]]
 - [[The temporal renderer|temporal-renderer]]
 - [[Test hardening|test-hardening]]
 - [[Union tooling|union-tooling]]
