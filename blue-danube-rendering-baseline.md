@@ -16,6 +16,10 @@ The reference is the 1080p, 60 fps second cut in `~/Movies/Blue Danube/blue-danu
 | 6 | [Jagged nearby shadow edges from distant lights](https://github.com/alexispurslane/tertius/issues/7) | Measure the shadow texel size on the nearby receiver and peak GPU memory use on Linux Runpod. Compare the edge quality and memory cost of candidate changes before choosing a shadow resolution. |
 | 7 | [GPU memory footprint](https://github.com/alexispurslane/tertius/issues/8) | Measure peak device-local use and its largest contributors. Choose a smaller-GPU budget from the results and verify savings at matched quality. Share the measurements with the shadow ticket. |
 
+## Bloom during eclipse exit
+
+Bloom reads the original scene radiance and applies the current exposure before spreading light into neighboring pixels. Ordinary highlights keep their calibrated response. Above 128 units of exposure-scaled brightness in excess of the bloom threshold, the response grows more slowly and approaches 256. This keeps the pilot’s helmet halo strong while the nose and light strips remain recognizable as the shuttle enters full sun. The reference walk compares bloom on and off at the same exposure across 800 frames. [Calibration and evidence](https://github.com/alexispurslane/tertius/tree/19e17c5ba364392ca6bf84b00c11a7d709771ded/docs/research/bloom-optical-reference)
+
 ## Measurements to repeat
 
 The timing report covers 32,189 shown source frames. At 1920 × 1080 output and 1280 × 720 internal resolution on a Linux RTX 2000 Ada, GPU rendering from deformation through outlines took 11.03 ms at the median and 17.46 ms at the 95th percentile. The run averaged 11.75 recorded frames per wall-clock second. Judge frame time and FPS exclusively on Linux Runpod. Use the Mac for rendering and visual checks. Compare GPU time over the same passes with readback excluded. Report wall time separately. The earlier [capture profile](https://github.com/alexispurslane/tertius/blob/main/docs/research/t88-hjjm-film-profile/README.md) found that time-lapse warm-up draws accounted for most of the recording time in the first cut.
