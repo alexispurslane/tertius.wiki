@@ -89,6 +89,26 @@ In the design, the source pass computes for each of the four taps, from the plat
 - the tap's pass share = `1 − min(1, max(toward, away))`.
 - the tap's sent light = the sum, over the plates that send to the tap's end, of the plate's area share of the cell face times its outgoing light. A plate sends to the end when the tap's path crosses the plate's plane from behind the plate to its front inside the plate's column (inside the plate's cell in the two axes other than the plate's largest area axis, at any depth along that axis), the plate faces along the direction, and the plate's own place sees the end: the straight path from that place to the end hits no other plate's rectangle. The sent shares of one link add up to at most 1, and a larger sum scales them all down to 1. The sent share is taken from the light that passes, so the pass share is the smaller of the rectangle's pass share and 1 minus the sent share.
 
+**The sending amount.** The link pass does not know the travel direction, so a link's sent share is the plate's area share on its own axis. The sweep knows the direction. When it reads a link, it multiplies each plate's sent light by the plate's scale for that direction:
+
+```
+scale(A, direction) = max(0, A · step / max|step|) / Σ_i w_i · max(0, A · p_i)
+```
+
+where
+
+- `A` = the plate's area normal: its unit normal times its area, in cell faces.
+- `step` = the direction's step vector, in cells.
+- `max|step|` = the largest absolute component of `step`, which is the step along the direction's major axis.
+- `i` = one of the direction's four upwind taps.
+- `w_i` = the weight of tap `i` in the sweep's sum. The four weights add up to 1.
+- `p_i` = the path vector of tap `i`: from the upwind cell's reference point to the cell's own, in cells (1 along the major axis, 0 or 1 along each other axis).
+- The numerator = the amount that a flat diffuse emitter with the area normal `A` sends along the direction, in the sweep's unit. It is the source rule of `main`.
+- The denominator = the mean of the unscaled amount over the places that the plate can have in its cell. The lattice lines of tap `i` cross the plate's plane inside its column `|n · p_i| / |n[axis]|` times per place, and each crossing sends `|A[axis]|`, so tap `i` gives `w_i · |A · p_i|` where it crosses from behind.
+- Where the denominator is 0, no tap crosses the plate from behind, the numerator is 0 too, and the scale is 0.
+
+So the link decides which cells a plate's light goes to, and the scale decides how much goes along each direction. For a plate that is aligned with an axis, the scale is exactly 1, because the four tap weights already carry the projection. For a tilted plate, the sum of the taps that cross from behind is larger than the projected area, and the scale is below 1. The scale adds no bytes to the link or the cell.
+
 Stopping and sending are two questions with two tests. A plate stops a path where the path hits its rectangle, which is a test of one point and keeps a closed box closed. A plate sends by its area, because a direction stands for a cone of about 20 degrees and a plate fills that cone by the share of the cell face that it covers. The prototype used the rectangle for both. A strip that covered half a cell then gave 0.92 of its light to the paths that hit it and nothing to the others, and the coarser grid lost its light for every direction whose paths passed beside it. The test of what the plate's place sees keeps the box closed: an inner face in a corner cell does not send to a path's end beside the box, because the perpendicular wall lies between. It also gives the order along a path with no rule of its own, because a plate behind another plate does not see the end. One function, the pass share of a straight path between two points, answers every question of the form "does this point see that point": the links, the readers, the sending, and the plate bit of #52.
 
 These are today's two formulas, applied to one tap in place of the whole cell. For one flat wall along an axis, the stopped shares of the four taps, each times its tap's weight, add up to today's `1 − clear`, so the volume as a whole stops the same amount of light as today. It stops it on the taps that cross the wall, not as an equal part of every tap.
@@ -177,7 +197,7 @@ If the two-lights store ever returns, the answer is half floats in the shared me
 7. The links are computed in the source pass in the prototype. The final build computes them once per frame, per cell and neighbor, in a pass of its own, with a sorted list of hits per link, and it skips every cell whose 3 × 3 × 3 neighborhood holds no surface. The numbers behind this: on the Linux card the two source passes hold 0.39 ms of the volume's 1.33 ms, and the prototype's source pass reads about 93 buckets per cell and direction, against 6 before.
 8. A fine cell at its grid's edge reads the coarser grid's light at its own reference point, through the coarser cell's links.
 9. A point exactly on a plate's plane counts as in front of it.
-10. A plate has one place, its mean point a step in front of it. It reads there and it sends from there. It sends by its area share to each link's end that its place sees, where the link's path crosses its plane inside its column (section "What causes each change"). This is form (e) of the section "Forms of the sending rule that were tried". Two earlier forms failed. Showing a plate's light where a path hits its rectangle lost the light of a strip beside the paths, and four tests of #22 failed. Showing it by area on every path that crosses its plane, without the test of what its place sees, opens a closed box at its corners.
+10. A plate has one place, its mean point a step in front of it. It reads there and it sends from there. It sends by its area share to each link's end that its place sees, where the link's path crosses its plane inside its column (section "What causes each change"). This is form (e) of the section "Forms of the sending rule that were tried". Two earlier forms failed. Showing a plate's light where a path hits its rectangle lost the light of a strip beside the paths, and four tests of #22 failed. Showing it by area on every path that crosses its plane, without the test of what its place sees, opens a closed box at its corners. The amount that goes along each direction is the amount of a flat diffuse emitter: the sweep scales each sent share so that a plate sends its area projected on the direction, on average over the plate's places in its cell (section "The sending amount that was chosen"). Form (e) without the scale sent up to 6.4 times too much from a tilted plate at a grazing direction, and the shuttle's nose lamps showed it as block-shaped bright patches above them.
 11. A plate's extent is decided once, from the six plates of its cell. The capture samples each cell face at 4 × 4 points, so it knows a plate's plane exactly and its edges only to one sample. Where another plate's plane crosses the plate's plane within one capture sample of an edge that lies inside the cell, that plane is the edge. A plate that meets the plate by sides (each in front of the other, or each behind the other) wins, and otherwise the nearest plane wins. An edge on the cell border stays, because the estimate put it there as an assumption and not as a measured end. Without this rule a rectangle reached up to a quarter cell too far or stopped short at a corner of a closed box, and the box leaked 0.045 and 0.032 of its inside light.
 
 ## Forms of the sending rule that were tried
@@ -199,6 +219,27 @@ A plate stops a path where the path hits its rectangle. That part did not change
 - Form (s) shows that the built code has no half-way form. A cell's own source puts the light of a box's inside at a reference point outside the box. Stopping by links needs sending by links.
 - A plate that covers half of a cell face and is hit by a path passes nothing and sends half. The same plate beside the path passes half and sends half. The first case loses the passing light on purpose, so that a box is closed. Measured at a wall's end, form (c) still keeps more light than form (a), 0.88 against 0.766, because the paths beside the wall now get its light.
 
+### The sending amount that was chosen
+
+Form (e) says which links a plate sends on. As first built, it sent the plate's area share on its own axis on each of them, whatever the travel direction. That is right for a plate that is aligned with an axis and wrong for a tilted plate. The lamp stills of the shuttle's nose found the fault on 2026-11-29: in the 0.5 m grid, the stored light stepped hard between columns of cells, with the brightest column straight above each lamp. No test had a small tilted emitter, so the tests did not see it.
+
+The reference is the source rule of `main`, `max(0, A · step) / max|step|`. It equals the amount of a flat diffuse emitter in all 32 directions, by derivation and by a check in code at three tilts.
+
+Four forms were tried in the replay, for one small plate at three tilts: aligned with an axis, tilted 30 degrees, and the starboard lamp's normal (0.41, 0.26, −0.87). Each value is a share of the right amount.
+
+| Form | Whole sent power over the 32 directions | Largest ratio of one direction | Stored light above the lamp against its inboard neighbor (middle still; `main` 2.09 times) |
+|---|---|---|---|
+| (e) as first built | 1.000, 1.034, 1.057 | 1.000, 1.898, 6.412 | 3.66 times |
+| Q0: the share on a link is the area projected on the link's path, where positive | 1.000, 1.187, 1.185 | 1.000, 1.713, 2.730 | 2.96 times |
+| Q: Q0, scaled per direction and per end cell to the amount of `main` | 1.688, 2.079, 2.079 | 2.500, 3.047, 3.201 | 1.95 times |
+| **qe, the rule: the shares of (e), scaled at the sweep's read by the plate's scale for the direction** | 1.000, 0.988, 0.997 | 1.000, 0.996, 1.011 | 2.34 times |
+
+- Q0 sends 18% too much power from a tilted plate, because the projection on a path counts the crossings of that path twice: once in their number and once in the share.
+- Q overcounts. One plate's crossings for one direction land in up to four end cells, and each of those cells got the full amount of `main`. Even an aligned plate then sends 1.69 times the right amount.
+- No form sends where the right amount is 0.
+- Every form that works by crossings keeps a spread by the plate's place in its cell. One plate in one cell sends 0.81 to 1.42 of the mean along a direction under qe. A surface that spans many cells averages the spread out.
+- The wash along a slanted wall reached 0.78 under (e) as first built, and a part of that was the excess at grazing directions. With the right power it is about 0.73 (replay). The rest of the loss against arithmetic is [#60](https://github.com/alexispurslane/tertius/issues/60).
+
 **The fallback.** Opaque walls (candidate C of `docs/research/volume-cell-limits/README.md`) stay the fallback. That candidate is a separate, small change of the source pass of `main`. It uses none of the link code, and none of the columns above is measured for it.
 
 ## Acceptance conditions
@@ -209,7 +250,7 @@ The tests come first and they are the definition. They are GPU tests in `tests/T
 2. A single-sided sheet: a surface behind its back takes no light from its front.
 3. A surface that stands on a thin floor, inside the floor's cell, reads the light of its own side. One case has the floor below the cell's reference point and one above it. The bound holds for the cell face that holds the surface. The screen pixel on that surface is measured and belongs to #52.
 4. A wash along a wall keeps its light against arithmetic. Today the next cells of the wall stop about 40% of it.
-5. A slanted wall, two walls in one cell, and a wall that ends inside a cell do not create or lose light beyond a bound. The prototype measures each and the test states the measured bound.
+5. A slanted wall, two walls in one cell, and a wall that ends inside a cell do not create or lose light beyond a bound. The prototype measures each and the test states the measured bound. The slanted wall's lower bound lies just under the built value, and its comment names the arithmetic's 1.0 and #60. A small tilted emitter sends the amount that quadrature gives: a card of 2 × 2 cells, tilted 30 degrees and at the tilt of the shuttle's nose lamp, lights a receiver along its normal within 0.80 to 1.20 of the known answer and a receiver at 75 degrees from its normal within 0.65 to 1.35, and a receiver behind its plane gets less than 1e-3 of the first receiver's known light.
 6. Nothing steps when the camera moves the grid by one cell: a crossing film of one wall scene, with the largest change of one frame.
 7. The tests of #49 and the known-answer tests of the volume stay green.
 8. The picture of the result: the 1:41 cockpit shot with glow sent in full and the shuttle as it is on `main`, beside the same shot today. The cabin floor must not rise (the Expected section of #47: at most 3.5 levels).
@@ -335,7 +376,8 @@ The first three tests exist on the branch of #47 with their measured values. #52
 ## What this design does not do
 
 - **The screen pixel's read.** A pixel blends 8 cells. It takes a cell's light also where a wall lies between the pixel and that cell's reference point, and it takes the lobe of a cell face with surface also where the pixel lies on the other side of that surface. A reader of the volume does not have this fault, because it reads from its own place. Measured in the prototype: on the dark side of a thin wall, a band 0.75 cells wide shows 0.90 of the lit side's light at its far edge, falling to 0 at half a cell from the wall, where the read before this design showed 0.79 falling to 0.08. Under a closed box, a floor pixel shows up to 12% of the emitter's light. This is #52, and the section "The screen pixel as the third reader" above is its design.
-- **A wall that moves through a still grid.** When a wall passes a cell's reference point, that cell changes its side. The largest step of one frame is 0.046 of the wash at the 0.25 m and 1 m grids and 0.065 at the 0.5 m grid. When the camera moves the grid, no reference point moves in the world, and nothing steps.
+- **A wall that moves through a still grid.** When a wall passes a cell's reference point, that cell changes its side. The largest step of one frame is 0.046 of the wash at the 0.25 m and 1 m grids and 0.065 at the 0.5 m grid. When the camera moves the grid, no reference point moves in the world, and nothing steps. The same holds for a small emitter that moves: one plate in one cell sends 0.81 to 1.42 of its mean amount along a direction, by its place in the cell.
+- **The wash along a slanted wall.** It keeps about 0.73 of the arithmetic's light, against 0.42 before this design. The sending amount does not cause the rest of the loss. This is [#60](https://github.com/alexispurslane/tertius/issues/60).
 - **A lit plate that sees no end.** A plate sends only to a link's end that its own place sees. A lit plate that lies in a pocket of its cell, behind another full plate of the same cell, sends nothing in that grid. In the shuttle's cockpit frame, 207 of 2885 lit plates send on no link. They hold 6.5% of the lit area and 31% of the lit power, and two plates hold all of that power: the front faces of the two nose lamps in the 1 m grid, where the curved skin's side plate lies between the lamp's place and the cell's reference point. This is lost light and never false light. It is [#59](https://github.com/alexispurslane/tertius/issues/59).
 - **A wall thicker than the reference points' spacing allows.** A cell whose reference point lies inside a solid wall keeps a light of its own, fed only along the wall. No surface reads it, but a pixel beside the wall can, as above.
 - **Cover is an estimate.** A plate knows its area, its mean place and its tilt, not its outline. The rectangle rule is exact for a wall that ends on a straight line along an axis, and an estimate elsewhere.
