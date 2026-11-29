@@ -19,7 +19,7 @@ So every cell is on one side of each wall, and no cell holds light of two sides.
 Terms, each with one meaning on this page:
 
 - **Cell**, **cell face**, **bucket**, **direction**: as in the research document. A bucket is the record of one of the six signed axis sides of a cell.
-- **Reference point** of a cell: the point at 17/32 of the cell's width along each axis, measured from the cell's lowest corner. It is not the center, so that a wall at a round coordinate (the middle or the edge of a cell) never passes through it.
+- **Reference point** of a cell: the point at 33/64 of the cell's width along each axis, measured from the cell's lowest corner. It is not the center, so that a wall at a round coordinate (the middle or the edge of a cell) never passes through it. The prototype started at 17/32. That made two mirrored faces on cell borders differ by 15%, and 33/64 removes the difference.
 - **Plate**: one bucket seen as a flat piece of surface: its mean normal, its mean position and its oriented area.
 - **Tap**: one of the four upwind cells that the sweep reads for a cell and a direction, with its weight (`sweepTap` in `volume.glsl`, from #49).
 - **Link**: a tap together with the plates that lie between its two ends. A link has a **pass share** (the part of the upwind cell's light that arrives) and a **shown light** (the light of the plates that stop the rest).
@@ -82,12 +82,14 @@ where
 - `clear` = the share of the entering light that passes the cell, the same for all four taps.
 - `source` = the light that the cell's own surfaces send in this direction.
 
-In the design, the source pass computes for each of the four taps, from the plates of the cell and of the tap's upwind cell:
+In the design, the source pass computes for each of the four taps, from the plates of every cell that the tap's straight path can pass (the box of cells between its two ends: 2, 4 or 8 cells):
 
 - `toward` = the summed stopped share of the plates that stop the path and face the cell's reference point.
 - `away` = the summed stopped share of the plates that stop the path and face away from it.
 - the tap's pass share = `1 − min(1, max(toward, away))`.
-- the tap's shown light = the stopped-share-weighted outgoing light of the plates that face the reference point and send light along the direction, divided by `max(1, toward)`.
+- the tap's shown light = the outgoing light of the plates that face the reference point and send light along the direction. Each plate counts with its stopped share times the share that the plates after it on the path let through, and the sum is divided by the larger of 1 and the sum of those shares.
+
+The order along the path is part of the rule. The prototype first showed a plate's light to the path's end whenever the path crossed the plate, and a closed box then lit the cells beside it: the path crossed the far wall's lit inner face first and a side wall after it. A plate's light reaches the path's end only through the plates that the path crosses after it.
 
 These are today's two formulas, applied to one tap in place of the whole cell. For one flat wall along an axis, the stopped shares of the four taps, each times its tap's weight, add up to today's `1 − clear`, so the volume as a whole stops the same amount of light as today. It stops it on the taps that cross the wall, not as an equal part of every tap.
 
@@ -121,7 +123,7 @@ struct SurfaceBucket
 };
 
 // The reference point of every cell, in cell widths from the cell's lowest corner.
-const vec3 CellReference = vec3(17.0 / 32.0);
+const vec3 CellReference = vec3(33.0 / 64.0);
 
 struct Plate
 {
@@ -167,20 +169,22 @@ If the two-lights store ever returns, the answer is half floats in the shared me
 ## Settled decisions
 
 1. One light per cell and direction. Walls act between reference points.
-2. The reference point is the same in every cell and is off the center.
+2. The reference point is the same in every cell and is off the center, at 33/64.
 3. A bucket is one plate. A cell face with surfaces of different tilt or place has one mean plate.
 4. The shares of several plates on one link add up, with a limit of 1, separately for plates that face the receiving point and plates that face away, as `front` and `back` do today.
 5. The reader keeps the across-face read of #49 and its function `sweepTap`.
 6. The field keeps its layout in this change. Its "entering" half then equals its "leaving" half, and a later change can remove it (3.6 MB).
-7. The links are computed in the source pass in the prototype. If the Linux split shows that this costs too much, the final build computes them once per frame, per cell and neighbor, in a pass of its own. The ticket lead reports the count of plate tests per frame, so that the choice has a number.
+7. The links are computed in the source pass in the prototype. The final build computes them once per frame, per cell and neighbor, in a pass of its own, with a sorted list of hits per link, and it skips every cell whose 3 × 3 × 3 neighborhood holds no surface. The numbers behind this: on the Linux card the two source passes hold 0.39 ms of the volume's 1.33 ms, and the prototype's source pass reads about 93 buckets per cell and direction, against 6 before.
+8. A fine cell at its grid's edge reads the coarser grid's light at its own reference point, through the coarser cell's links.
+9. A point exactly on a plate's plane counts as in front of it.
 
 ## Acceptance conditions
 
 The tests come first and they are the definition. They are GPU tests in `tests/Tertius.Rendering.Tests`, written red on the head of #49, each at the three cell sizes unless a line says otherwise. Each bound is a share of the light on the lit side, by arithmetic where an exact value exists.
 
-1. A closed box with an emitter on its inside wall gives no light outside. The box's walls lie inside cells, so that every edge and corner of the box is a cell with two or three walls. A second case puts the walls on cell borders.
+1. A closed box with an emitter on its inside wall gives no light outside. The box's walls lie inside cells, so that every edge and corner of the box is a cell with two or three walls. A second case puts the walls on cell borders, and a third shifts the box by an odd part of a cell on one axis. The test takes the largest value of every cell face that reads outside the box. The same scene as a picture, summed over the floor and the outer faces around the box, is a test of the screen pixel's read, which #52 changes: until then it has a measured bound.
 2. A single-sided sheet: a surface behind its back takes no light from its front.
-3. A surface that stands on a thin floor, inside the floor's cell, reads the light of its own side. One case has the floor below the cell's reference point and one above it.
+3. A surface that stands on a thin floor, inside the floor's cell, reads the light of its own side. One case has the floor below the cell's reference point and one above it. The bound holds for the cell face that holds the surface. The screen pixel on that surface is measured and belongs to #52.
 4. A wash along a wall keeps its light against arithmetic. Today the next cells of the wall stop about 40% of it.
 5. A slanted wall, two walls in one cell, and a wall that ends inside a cell do not create or lose light beyond a bound. The prototype measures each and the test states the measured bound.
 6. Nothing steps when the camera moves the grid by one cell: a crossing film of one wall scene, with the largest change of one frame.
@@ -189,7 +193,8 @@ The tests come first and they are the definition. They are GPU tests in `tests/T
 
 ## What this design does not do
 
-- **The thin side of a wall inside a cell.** The cell's light is the light of the side that holds its reference point. A screen pixel on the other side, within the same cell, that reads a cell face without surface gets that cell's light. A reader of the volume does not have this fault, because it reads from its own place. The prototype measures the width and strength of this band.
+- **The screen pixel's read.** A pixel blends 8 cells. It takes a cell's light also where a wall lies between the pixel and that cell's reference point, and it takes the lobe of a cell face with surface also where the pixel lies on the other side of that surface. A reader of the volume does not have this fault, because it reads from its own place. Measured in the prototype: on the dark side of a thin wall, a band 0.75 cells wide shows 0.90 of the lit side's light at its far edge, falling to 0 at half a cell from the wall, where the read before this design showed 0.79 falling to 0.08. Under a closed box, a floor pixel shows up to 12% of the emitter's light. This is [#52](https://github.com/alexispurslane/tertius/issues/52).
+- **A wall that moves through a still grid.** When a wall passes a cell's reference point, that cell changes its side. The largest step of one frame is 0.046 of the wash at the 0.25 m and 1 m grids and 0.065 at the 0.5 m grid. When the camera moves the grid, no reference point moves in the world, and nothing steps.
 - **A wall thicker than the reference points' spacing allows.** A cell whose reference point lies inside a solid wall keeps a light of its own, fed only along the wall. No surface reads it, but a pixel beside the wall can, as above.
 - **Cover is an estimate.** A plate knows its area, its mean place and its tilt, not its outline. The rectangle rule is exact for a wall that ends on a straight line along an axis, and an estimate elsewhere.
 - **#48.** A reader still weights the directions by the cell face's axis in the final pass. The change for #48 (the surface's own normal) is separate and fits the same reader.
