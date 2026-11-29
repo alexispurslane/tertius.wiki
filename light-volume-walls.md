@@ -32,7 +32,9 @@ One function, `tapCrossesAxis(offset, axis)`, states which taps cross an axis. T
 | Wall's end | 0.483 to 0.522 | 0.521 to 0.558 |
 | Light behind a wall's end | 0.052 to 0.057 | 0.059 to 0.063 |
 | Large emitter near a receiver | 0.9127 | 0.9932 |
-| The volume's time on the Mac's deck | 3.88 to 3.89 ms | 3.91 to 3.93 ms |
+| The volume pass's time on Linux, RTX 2000 Ada, gray box at 1920 × 1080 (`main` cfb6320d2, the rule at 5b1fb40c2, 5 runs each in one job) | 1.333 ms | 1.318 ms |
+| The sum of the GPU passes per frame in that job, median | 8.443 ms | 8.429 ms |
+| The volume's time on the Mac's deck, as information only | 3.88 to 3.89 ms | 3.91 to 3.93 ms |
 | Timing deck, floor in front of the camera, fixed shuttle (8-bit red) | 71.9 | 10.7 darker |
 | Cockpit at 1:41, overhead panel / right wall / dark canopy, fixed shuttle | | 6.8 / 5.3 / 0.7 darker |
 
