@@ -22,7 +22,7 @@ Terms, each with one meaning on this page:
 - **Reference point** of a cell: the point at 33/64 of the cell's width along each axis, measured from the cell's lowest corner. It is not the center, so that a wall at a round coordinate (the middle or the edge of a cell) never passes through it. The prototype started at 17/32. That made two mirrored faces on cell borders differ by 15%, and 33/64 removes the difference.
 - **Plate**: one bucket seen as a flat piece of surface: its mean normal, its mean position and its oriented area.
 - **Tap**: one of the four upwind cells that the sweep reads for a cell and a direction, with its weight (`sweepTap` in `volume.glsl`, from #49).
-- **Link**: a tap together with the plates that lie between its two ends. A link has a **pass share** (the part of the upwind cell's light that arrives) and a **shown light** (the light of the plates that stop the rest).
+- **Link**: a tap together with the plates that lie between its two ends. A link has a **pass share** (the part of the upwind cell's light that arrives) and a **sent light** (the light that plates send to the link's end).
 - **Reader**: a cell face with surface, when the filter computes the light that arrives at it.
 
 ```mermaid
@@ -32,7 +32,7 @@ flowchart LR
     P[area × position<br/>NEW] --> B
   end
   B --> PL[plate of a bucket<br/>derived, not stored]
-  PL --> LK[link of a cell and a tap:<br/>pass share, shown light]
+  PL --> LK[link of a cell and a tap:<br/>pass share, sent light]
   LK --> SW[sweep:<br/>the cell's light]
   LK --> FI[filter:<br/>light at a reader]
   SW --> FI
@@ -57,7 +57,7 @@ The user's choice does not change: a wall has two sides. What changes is where t
 |---|---|---|---|
 | Area times position of a cell face's surfaces (new) | `SurfaceBucket.moment`, 16 bytes per cell face, 1,346,304 bytes in all | The capture (`volume_surface.frag`). The transfer to coarser grids (`volume_restrict.comp`) sums the children. | The sum, over the fragments of the cell face, of area × position in the cell. Divided by the area, it is the mean position. |
 | The plate of a cell face | Not stored. `plateOf` derives it from `areaNormal` and `moment`. | — | Mean normal, mean position, oriented area. |
-| The link of a cell, a direction and a tap | The transfer word of `field`, between the source pass and the sweep: three floats of shown light, four pass shares of 8 bits. The buffer does not grow. | The source pass (`volume_source.comp`), once per bounce. | Which part of each of the four upwind cells' light arrives, and the light that the stopping plates show. |
+| The link of a cell, a direction and a tap | The transfer word of `field`, between the source pass and the sweep: three floats of sent light, four pass shares of 8 bits. The buffer does not grow. | The source pass (`volume_source.comp`), once per bounce. | Which part of each of the four upwind cells' light arrives, and the light that the stopping plates show. |
 | The cell's light per direction | `field`, as today | The sweep (`volume_sweep.comp`) | The light at the cell's reference point. |
 | The light at a reader | `bounce` and `filtered`, as today | The filter (`volume_filter.comp`) | The light that arrives at the cell face's surfaces. |
 
@@ -87,9 +87,9 @@ In the design, the source pass computes for each of the four taps, from the plat
 - `toward` = the summed stopped share of the plates that stop the path and face the cell's reference point.
 - `away` = the summed stopped share of the plates that stop the path and face away from it.
 - the tap's pass share = `1 − min(1, max(toward, away))`.
-- the tap's shown light = the outgoing light of the plates that face the reference point and send light along the direction. Each plate counts with its stopped share times the share that the plates after it on the path let through, and the sum is divided by the larger of 1 and the sum of those shares.
+- the tap's sent light = the sum, over the plates that send to the tap's end, of the plate's area share of the cell face times its outgoing light. A plate sends to the end when the tap's path crosses the plate's plane inside the plate's cell from behind the plate to its front, the plate faces along the direction, and the plate's own place sees the end: the straight path from that place to the end hits no other plate's rectangle. The sent share is taken from the light that passes, so the pass share is the smaller of the rectangle's pass share and 1 minus the sent share.
 
-The order along the path is part of the rule. The prototype first showed a plate's light to the path's end whenever the path crossed the plate, and a closed box then lit the cells beside it: the path crossed the far wall's lit inner face first and a side wall after it. A plate's light reaches the path's end only through the plates that the path crosses after it.
+Stopping and sending are two questions with two tests. A plate stops a path where the path hits its rectangle, which is a test of one point and keeps a closed box closed. A plate sends by its area, because a direction stands for a cone of about 20 degrees and a plate fills that cone by the share of the cell face that it covers. The prototype used the rectangle for both. A strip that covered half a cell then gave 0.92 of its light to the paths that hit it and nothing to the others, and the coarser grid lost its light for every direction whose paths passed beside it. The test of what the plate's place sees keeps the box closed: an inner face in a corner cell does not send to a path's end beside the box, because the perpendicular wall lies between. It also gives the order along a path with no rule of its own, because a plate behind another plate does not see the end. One function, the pass share of a straight path between two points, answers every question of the form "does this point see that point": the links, the readers, the sending, and the plate bit of #52.
 
 These are today's two formulas, applied to one tap in place of the whole cell. For one flat wall along an axis, the stopped shares of the four taps, each times its tap's weight, add up to today's `1 − clear`, so the volume as a whole stops the same amount of light as today. It stops it on the taps that cross the wall, not as an equal part of every tap.
 
@@ -105,7 +105,7 @@ where
 - `transfer.a` = the clear share. `transfer.rgb` = the cell's own light.
 - `outgoing` = the light that the cell hands on.
 
-In the design, each tap's term is multiplied by that tap's pass share before the sum, and the shown light is added once. The result is the cell's light. The sweep's shared memory holds one light per cell of the last two slices, as today.
+In the design, each tap's term is multiplied by that tap's pass share before the sum, and the sent light is added once. The result is the cell's light. The sweep's shared memory holds one light per cell of the last two slices, as today.
 
 **The filter** computes the light at a reader. It keeps the across-face read of #49: only the taps that lie across the reader's own axis, with their weights scaled to add up to 1. Each kept tap now goes through a link from the reader's own point (its mean position, moved a small step along its normal) to the upwind cell's reference point. A share that a plate stops shows that plate's light if the plate faces the reader and sends light along the direction. A stopped share that shows nothing leaves the weights, as the taps of the reader's own layer do in #49. A reader never shows itself.
 
@@ -177,7 +177,8 @@ If the two-lights store ever returns, the answer is half floats in the shared me
 7. The links are computed in the source pass in the prototype. The final build computes them once per frame, per cell and neighbor, in a pass of its own, with a sorted list of hits per link, and it skips every cell whose 3 × 3 × 3 neighborhood holds no surface. The numbers behind this: on the Linux card the two source passes hold 0.39 ms of the volume's 1.33 ms, and the prototype's source pass reads about 93 buckets per cell and direction, against 6 before.
 8. A fine cell at its grid's edge reads the coarser grid's light at its own reference point, through the coarser cell's links.
 9. A point exactly on a plate's plane counts as in front of it.
-10. A plate that no link between two reference points shows sends its light by the rule of #22 instead. A link shows a plate only where the link's path hits the plate's rectangle, so a plate beside every path, such as a strip 0.23 m wide in a 0.5 m cell, sent nothing, and the coarser grid lost its light. Such a plate sends its lit face's light from its own cell's reference point, if the plate's own place sees that point: the point lies in front of the plate, and the straight path between the two crosses no other plate's rectangle. Its light then joins the cell's outgoing light along the directions that it faces, by its area share of the cell face. An inner face of a closed box whose cell's reference point lies outside the box has a wall between the two and sends nothing outside. A reader's link still shows such a plate where its path hits the rectangle. A plate that no link shows and that does not see its reference point sends nothing, and a debug counter counts these plates. A form that shows a plate by its area on every path that crosses its plane, without the rectangle, was rejected: a path beside a box's corner crosses the plane of the box's inner face and would carry the inside light out.
+10. A plate has one place, its mean point a step in front of it. It reads there and it sends from there. It sends by its area share to each link's end that its place sees (section "What causes each change"). Two earlier forms failed. Showing a plate's light where a path hits its rectangle lost the light of a strip beside the paths, and four tests of #22 failed. Showing it by area on every path that crosses its plane, without the test of what its place sees, opens a closed box at its corners.
+11. A plate's extent is decided once, from the six plates of its cell. The capture samples each cell face at 4 × 4 points, so it knows a plate's plane exactly and its edges only to one sample. Where another plate's plane crosses the plate's plane within one capture sample of an edge that lies inside the cell, that plane is the edge. A plate that meets the plate by sides (each in front of the other, or each behind the other) wins, and otherwise the nearest plane wins. An edge on the cell border stays, because the estimate put it there as an assumption and not as a measured end. Without this rule a rectangle reached up to a quarter cell too far or stopped short at a corner of a closed box, and the box leaked 0.045 and 0.032 of its inside light.
 
 ## Acceptance conditions
 
