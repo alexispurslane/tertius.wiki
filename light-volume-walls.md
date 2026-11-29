@@ -58,10 +58,10 @@ The sign argument holds for the light that the wall itself sends. It fails for a
 
 - On the fixed shuttle the cockpit keeps about 10 of the overhead panel's 17 false levels and 5 of the dark canopy's 6.
 - On the old shuttle (sha256 `796463e0bfdf`) the cockpit's overhead panel is 15.5 levels brighter than on `main`.
-- Which layer a surface lies in depends on the cell borders, and they move with the camera. On the old shuttle's walk through the corridor the rule has one pop of its own, about 6 levels at a move of the 0.5 m grid. On the fixed shuttle's deck it has none, and at a move of the 1 m grid its steps are the same as those of `main` or smaller. The steps of `main` itself are [#67](https://github.com/alexispurslane/tertius/issues/67).
+- Which layer a surface lies in depends on the cell borders, and they move with the camera. On a walk through the shuttle's corridor the rule has one pop of its own, about 6 levels at a move of the 0.5 m grid, with the old shuttle and with the fixed one alike. On the fixed shuttle's deck it has none, and at a move of the 1 m grid its steps are the same as those of `main` or smaller. The steps of `main` itself are [#67](https://github.com/alexispurslane/tertius/issues/67).
 - A slanted wall reaches 0.9 on no axis and stays as on `main`.
 
-The user saw both videos, the pop's frames and the table of the two parts, and accepted the limit with the rule.
+The user saw the deck's video, the old shuttle's corridor video, the pop's frames and the table of the two parts, and accepted the limit with the rule. The take that shows the same pop with the fixed shuttle came after that choice.
 
 ## Status: parked on 2026-11-29
 
