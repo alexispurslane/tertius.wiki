@@ -199,6 +199,9 @@ If the two-lights store ever returns, the answer is half floats in the shared me
 9. A point exactly on a plate's plane counts as in front of it.
 10. A plate has one place, its mean point a step in front of it. It reads there and it sends from there. It sends by its area share to each link's end that its place sees, where the link's path crosses its plane inside its column (section "What causes each change"). This is form (e) of the section "Forms of the sending rule that were tried". Two earlier forms failed. Showing a plate's light where a path hits its rectangle lost the light of a strip beside the paths, and four tests of #22 failed. Showing it by area on every path that crosses its plane, without the test of what its place sees, opens a closed box at its corners. The amount that goes along each direction is the amount of a flat diffuse emitter: the sweep scales each sent share so that a plate sends its area projected on the direction, on average over the plate's places in its cell (section "The sending amount that was chosen"). Form (e) without the scale sent up to 6.4 times too much from a tilted plate at a grazing direction, and the shuttle's nose lamps showed it as block-shaped bright patches above them.
 11. A plate's extent is decided once, from the six plates of its cell. The capture samples each cell face at 4 × 4 points, so it knows a plate's plane exactly and its edges only to one sample. Where another plate's plane crosses the plate's plane within one capture sample of an edge that lies inside the cell, that plane is the edge. A plate that meets the plate by sides (each in front of the other, or each behind the other) wins, and otherwise the nearest plane wins. An edge on the cell border stays, because the estimate put it there as an assumption and not as a measured end. Without this rule a rectangle reached up to a quarter cell too far or stopped short at a corner of a closed box, and the box leaked 0.045 and 0.032 of its inside light.
+12. The link pass owns every link. A link has two ends, and the model has three kinds of end: a cell's reference point, a plate's place, and a fine cell's entry point at its grid's edge. The link pass computes every link of every kind once per frame, and the sweep and the filter only read stored links. The function that tests plates on a path is compiled only into the link pass, so that no other shader can compute a link. The prototype stored only the links between two reference points and computed the other two kinds live in the sweep and the filter, which cost about 100 times the sweeps' time of `main` on the Mac (section "The Mac trace before hardening"). The store grows by 13.8 MB:
+    - **Reader links:** for each cell face, 9 links of 16 bytes from the reader's place to the upwind cells across the face, 144 bytes per cell face and 12.1 MB with a slot for each of the 84,144 cell faces. A reader's link does not depend on the direction. A reader reads its slot only where the cell's facts say that the cell face holds surface. In the shuttle's cockpit 5,732 cell faces hold a plate, so about 93% of the slots are empty. An index of the cell faces that hold surface is a known later option, if the Linux measurement shows a cost.
+    - **Edge links:** for each cell at its grid's edge, each direction and each tap whose upwind cell lies outside the grid, one transfer of 16 bytes, 1.7 MB for the 106,048 entries. Each bounce's source pass folds the four links on the coarser grid into it, as it folds the field's links.
 
 ## Forms of the sending rule that were tried
 
@@ -400,7 +403,22 @@ The reason is the night of 2026-11-29. The build of this design had 154 green te
 
 The deck ran from frame 399, 120 frames at 1920 × 1080, headless, with the GPU at its top clock. The volume's work does not depend on the render size, so the branch gave about 7 frames per second at any render size. Until then this page said that the Mac cannot judge the frame time. A first trace of `main` that night was also wrong: `tools/demo-timing.sh` timed the branch's demo from an export of `main` that lay inside the branch's worktree ([#62](https://github.com/alexispurslane/tertius/issues/62)).
 
-The bar for the repair: the branch's volume on the Mac costs at most a few percent more than the 3.93 ms of `main`, and the six sweeps stay near 1.05 ms. A form that computes per tap what the link pass can compute once per frame does not meet it.
+A prototype's switch is timed in both states at its first stop report. The cost above came with the prototype's first wall links, behind a switch that was off by default: one commit of the branch gave 24.04 ms with the switch off and 113.65 ms with it on, and nobody timed it with the switch on.
+
+**The cause.** Three places computed a link live, with plate tests, in a pass's inner loop: the sweep for a tap whose upwind cell lies outside its grid (4 links on the coarser grid, up to about 200 plate tests per tap, on about 16% of all taps), the filter from each reader's own place, and the filter at a grid's edge. Builds for timing only, each with one or more of the three replaced by a stored read, gave:
+
+| Build | Light volume | Six sweeps |
+|---|---|---|
+| The branch at fda7e781b | 112.25 ms | 105.84 ms |
+| Without the sweep's live edge links | 57.12 ms | 48.98 ms |
+| Without the filter's live reader links | 81.47 ms | 74.23 ms |
+| Without both | 25.92 ms | 19.74 ms |
+| Without all three | 7.61 ms | 1.44 ms |
+| `main` | 3.93 ms | 1.05 ms |
+
+The repair is decision 12. Of the 3.7 ms that remain over `main` without the three, the plate extents pass takes 3.10 ms.
+
+**The bar for the delivery of #47**, on the Mac's deck: the volume costs at most 1.0 ms more than that of `main` (4.93 ms against 3.93 ms), and the six sweeps stay at or under 1.5 ms. A form that computes per tap what the link pass can compute once per frame does not meet it. If the built form does not reach the bar, the cost of the walls against the opaque-walls fallback is a question for the user.
 
 ## Order of the work
 
