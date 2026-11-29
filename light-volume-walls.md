@@ -191,9 +191,126 @@ The tests come first and they are the definition. They are GPU tests in `tests/T
 7. The tests of #49 and the known-answer tests of the volume stay green.
 8. The picture of the result: the 1:41 cockpit shot with glow sent in full and the shuttle as it is on `main`, beside the same shot today. The cabin floor must not rise (the Expected section of #47: at most 3.5 levels).
 
+## The screen pixel as the third reader (#52)
+
+The model has one rule: the light at a place belongs to one side of a surface, and no reader takes light across a surface. The model has three readers. The sweep reads at a cell's reference point. The filter reads at a plate's own place. The screen pixel reads at its own place on a surface. The first two follow the rule since #47. This section gives the pixel the same rule, from the same stored facts and the same functions. It is [#52](https://github.com/alexispurslane/tertius/issues/52), a change of its own that is stacked on #47. The two changes make one delivery.
+
+### What the pixel reads, and the place of each value
+
+For each grid, a pixel blends 8 cells with 3 cell faces each: 24 entries of `filtered`. One entry is a **lobe**. The final filter pass writes each lobe, and each lobe has one place:
+
+- The lobe of a cell face without surface holds the sweep's incoming light. Its place is the cell's reference point.
+- The lobe of a cell face with surface holds the light that arrives at that plate. Its place is the plate's own place, a small step in front of the plate.
+
+The **pixel's place** is its point on its surface, moved a step along its geometric normal. The pixel's **home cell** is the cell that holds that place. The blend's weights stay as they are (8 cells around the point 0.45 cells in front of the surface, lobes weighted by the squares of the normal's components).
+
+The rule: a pixel takes a lobe only if no surface lies between the pixel's place and the lobe's place. The taken lobes keep their weights, and the sum is divided by the sum of the taken weights. Before this design a pixel took all 24.
+
+### How the pixel decides, without a link per pixel
+
+The exact test is a link from the pixel's place to each lobe's place (`linkTo`). It reads 48 plates and makes up to 384 plate tests per pixel and grid, so it is not built. The model already says that a cell's light is the light at its reference point, so the pixel joins the model there. Three relations decide, and two of them exist once per frame:
+
+1. **The pixel sees its home cell's reference point.** The pixel's place and that reference point lie on the same side of every plate of the home cell. The pixel computes this from the six planes of its home cell.
+2. **The home cell's reference point sees the reference point of cell c.** This is the link between the two cells, which the link pass of #47 computes once per frame for the 26 neighbors. The pixel uses one bit per neighbor: the link lets at least half through. The home cell reaches itself.
+3. **The reference point of cell c sees the lobe's place.** This is always true for a cell face without surface, because its place is the reference point. For a cell face with surface it is one bit per plate, which the link pass writes: the reference point lies in front of the plate, and no other plate of the cell lies between the two.
+
+| Lobe | The pixel takes it when |
+|---|---|
+| Cell face without surface | relation 1 holds, and relation 2 holds for the lobe's cell |
+| Cell face with surface | the pixel's place lies in front of the plate, the plate's normal and the pixel's normal point to the same side, relation 2 holds for the lobe's cell, and relations 1 and 3 are equal: both hold or neither holds |
+
+"Neither holds" is the thin side of a wall inside cells: the pixel and the plate both lie on the side that holds no reference point. In a cell with one wall, that side is one space. In an edge cell with two walls it can be two spaces. The test of the plate's front removes the plates that face away, and the tests measure what remains.
+
+A pixel that takes no lobe at all takes all of them, as before this design. This is a pixel of an object that the capture does not hold, on a thin side. A debug counter counts these pixels.
+
+**The pixel's step.** A plate is flat, so the filter's step of 1/64 cell puts a plate's place in front of its own plane. A pixel's surface can curve away from the plate that stands for it: on a sphere of 4 cells radius, the surface at the edge of a cell lies 0.03 cells behind the plate's plane. So the pixel has a step of its own, larger than 1/64. The ticket lead sets it by the sphere test below.
+
+**One owner of the side test.** `inFront` decides whether a point lies in front of a plate's plane, and it holds the rule for a point on the plane. `stopped`, `linkTo`, the link pass and the pixel call it. In the prototype of #47, `stopped` and `linkTo` each hold a copy of the comparison.
+
+### Two forms of the store
+
+Both forms use the rule above. They differ in where the pixel finds the facts.
+
+| | Form A: one record per cell | Form B: the facts ride in the lobe |
+|---|---|---|
+| Where the facts are | A new store: 32 bytes per cell with the six planes, the 26 neighbor bits and the six plate bits | In each entry of `filtered`: the light as four half floats (8 bytes), the plate's plane (4 bytes), the cell's 26 neighbor bits and the plate's bit (4 bytes). The entry stays 16 bytes |
+| Reads of 16 bytes per pixel and grid, diffuse | 24 lobes + 8 records of 2 reads = 40 | 24 lobes + the 3 other faces of the home cell = 27 |
+| The same with the glossy lobes | 64 | 51 |
+| New memory | 448,768 bytes | none |
+| Copies of a fact | None. The pixel reads the link pass's own store | The planes and the bits are copied into the lobes each frame. The final filter pass is the only writer of `filtered` and runs after the link pass |
+| Precision of the stored light | 32-bit float | Half float, the precision of the field that it comes from |
+| Reach to a neighbor | Can hold a share per neighbor | Yes or no, at half |
+
+**The choice is form B.** The read runs for each screen pixel at the render size, so its reads count more than the volume's bytes. Form B adds 3 reads to 24, and form A adds 16. In form B a lobe and the facts of its place arrive in one read, so no reader can take a lobe without them. The cost is a copy with one writer that lives for one frame.
+
+The two forms can differ in the picture at one place: a link that a wall covers in part, such as a wall's end inside a cell. Form B takes the neighbor or leaves it. Form A can weight it. The sweep already scales the light that crosses such a link by its share, so the difference is expected to be small. The wall-wash picture checks it.
+
+### Signatures
+
+```glsl
+// volume.glsl
+struct Plane { vec3 normal; float offset; };   // a plate's plane: dot(point, normal) = offset, in cell widths from the cell's lowest corner
+Plane planeOf(Plate plate);
+bool inFront(Plane plane, vec3 point);          // true also for a point on the plane
+uint packPlane(Plane plane);                    // 0 means that the cell face holds no surface
+Plane unpackPlane(uint packed);
+
+struct Lobe
+{
+    vec4 light;  // radiance and remaining environment transmission
+    uint plane;  // the packed plane of the cell face's plate, or 0
+    uint place;  // bits 0 to 25: the neighbors that the cell's reference point reaches. Bit 26: the plate sees that reference point
+};
+uvec4 packLobe(Lobe lobe);
+Lobe lobeAt(int index);                         // one entry of `filtered`
+
+// volume_receive.glsl
+struct PixelPlace
+{
+    ivec3 home;          // the home cell
+    vec3 at;             // the pixel's place, in cell widths from the home cell's lowest corner
+    vec3 normal;         // the pixel's geometric normal
+    bool seesReference;  // relation 1
+    uint reach;          // the home cell's 26 neighbor bits
+};
+PixelPlace pixelPlace(int level, vec3 p, vec3 geometricNormal);   // reads the six lobes of the home cell
+bool takes(PixelPlace pixel, ivec3 cell, Lobe lobe);
+```
+
+`volumeAt` and `volumeTransmissionAt` call `takes` for each lobe that they blend. No other code decides which lobe a pixel takes.
+
+### Who owns what
+
+| State | Owner | Readers |
+|---|---|---|
+| The plates (`surfaces`) | The capture | The link pass, the filter |
+| The links, the neighbor bits and the plate bits | The link pass of #47, once per frame | The sweep, the filter |
+| `filtered`: each lobe with the copy of its place's facts | The final filter pass | The screen pixel |
+
+The pixel's pass owns no state.
+
+### Acceptance conditions of #52
+
+The first three tests exist on the branch of #47 with their measured values. #52 brings each to its bound.
+
+1. **The closed box on a floor.** The largest pixel of the floor and of the outer faces around the box is below the same view without the volume plus 1e-3. With #47 alone: 0.121 with the floor 1.6 cells under the box (0.25 m and 0.5 m cells), 0.021 at 1 m cells, and 0.476 with the floor 0.5 cells under the box.
+2. **The dark side of a thin wall inside a cell.** Every pixel of the band beside the wall shows less than 0.02 of the lit side's light. With #47 alone the band is 0.75 cells wide and shows 0.90 at its far edge.
+3. **A pixel on a thin floor.** With the floor at 0.3 and at 0.7 of its cell, the pixel shows less than 1e-3 of the light under the floor. With #47 alone: 0.0458 and 6.5e-6.
+4. **The band of the issue's first report.** `NearAThinWallsEdgeItsUnlitFaceTakesOnlyTheLightOfTheOpenCellsBesideIt` holds its expected value.
+5. **An open scene does not change.** Where no plate lies between any pixel and its 8 cells, the picture equals the picture before, to the rounding of half floats.
+6. **A sphere shows no new steps.** The largest step between neighbor pixels on the sphere of the #48 trial stays at its value before (6 levels).
+7. **No step at a cell border beside a wall.** The set of taken lobes changes where a pixel's home cell changes. A film of a camera that passes a wall gives the largest change of one frame.
+8. **The pictures.** The closed box, the 1:41 cockpit shot and one shot with a wall wash, each beside `main` with the shuttle as it is on `main`, with a settled exposure and the stops in the caption. No region is worse than on `main`.
+9. **The cost.** On the Mac, the time of the pixel's pass before and after from the trace tool is a first sign. One paid Linux job measures #47 and #52 together against `main`.
+
+### What the pixel's read does not do
+
+- A plate that a wall cuts inside a cell, such as a floor under a box's wall, is one plate with one light. The part of it on the other side of the wall takes no lobe of its own cell by the table above, and its neighbors give its light.
+- A wall that moves flips a neighbor bit in one frame. The moving-wall film of #47 measures this step too.
+
 ## What this design does not do
 
-- **The screen pixel's read.** A pixel blends 8 cells. It takes a cell's light also where a wall lies between the pixel and that cell's reference point, and it takes the lobe of a cell face with surface also where the pixel lies on the other side of that surface. A reader of the volume does not have this fault, because it reads from its own place. Measured in the prototype: on the dark side of a thin wall, a band 0.75 cells wide shows 0.90 of the lit side's light at its far edge, falling to 0 at half a cell from the wall, where the read before this design showed 0.79 falling to 0.08. Under a closed box, a floor pixel shows up to 12% of the emitter's light. This is [#52](https://github.com/alexispurslane/tertius/issues/52).
+- **The screen pixel's read.** A pixel blends 8 cells. It takes a cell's light also where a wall lies between the pixel and that cell's reference point, and it takes the lobe of a cell face with surface also where the pixel lies on the other side of that surface. A reader of the volume does not have this fault, because it reads from its own place. Measured in the prototype: on the dark side of a thin wall, a band 0.75 cells wide shows 0.90 of the lit side's light at its far edge, falling to 0 at half a cell from the wall, where the read before this design showed 0.79 falling to 0.08. Under a closed box, a floor pixel shows up to 12% of the emitter's light. This is #52, and the section "The screen pixel as the third reader" above is its design.
 - **A wall that moves through a still grid.** When a wall passes a cell's reference point, that cell changes its side. The largest step of one frame is 0.046 of the wash at the 0.25 m and 1 m grids and 0.065 at the 0.5 m grid. When the camera moves the grid, no reference point moves in the world, and nothing steps.
 - **A wall thicker than the reference points' spacing allows.** A cell whose reference point lies inside a solid wall keeps a light of its own, fed only along the wall. No surface reads it, but a pixel beside the wall can, as above.
 - **Cover is an estimate.** A plate knows its area, its mean place and its tilt, not its outline. The rectangle rule is exact for a wall that ends on a straight line along an axis, and an estimate elsewhere.
@@ -208,6 +325,7 @@ The tests come first and they are the definition. They are GPU tests in `tests/T
 2. A prototype behind one switch, with three pictures: the closed box, the cockpit floor, the wall wash.
 3. A stop: the ticket lead reports the tests, the pictures and the answers to the open questions before the final build.
 4. The final build with coverage, mutants, the whole Rendering suite, `ARCHITECTURE.md` and one review.
+5. #52 on a branch that is stacked on #47: its tests at their bounds, the read, the pictures of both changes, and one review.
 
 Open questions that the prototype answers:
 
