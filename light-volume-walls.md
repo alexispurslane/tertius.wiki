@@ -2,6 +2,27 @@
 
 This page is the design for [#47](https://github.com/alexispurslane/tertius/issues/47). It builds on the fix of [#49](https://github.com/alexispurslane/tertius/issues/49) and leaves [#48](https://github.com/alexispurslane/tertius/issues/48) to its own change. The research behind it is `docs/research/volume-cell-limits/README.md` in the repository. The general description of the volume is [[Dynamic diffuse lighting and rough reflections|directional-light-volume]].
 
+## Status: parked on 2026-11-29
+
+This design is built on the branch `t3/light-volume-wall-sides` and is not merged. The project orchestrator parked it on 2026-11-29. The branch stays on the remote, and pull request #55 is closed unmerged. [#47](https://github.com/alexispurslane/tertius/issues/47) stays open and goes on with a trial of the fallback, opaque walls.
+
+**The three inputs of the decision**, all on the content that the user runs: `main` at 4163e5a3b against the branch at 3b4b2e8e3, with the fixed shuttle (sha256 `5fa69fb0be66`) from the shared content root.
+
+1. **The gain.** No region of any shot gets brighter. The walls remove false light in the cockpit at 1:41 (the overhead panel 17 levels, the right wall 7, the dark canopy 6) and on the right wall of the timing deck's cabin. Seven station rooms of the film do not change. The brighter washes that the tests measure (a wall's wash at 0.95 of the arithmetic against 0.45, a corner at 0.88 against 0.39) need a wall that a glowing surface lights from beside it, and the film has no such interior. The shuttle's asset fix had already removed most of what showed as the fault of #47 in the cockpit: about 30 levels.
+2. **The loss.** The largest visible change is on the timing deck: the cabin's floor in front of the camera loses 30 of 72 levels, and most of that is real light. It comes down from two lit faces of the cabin's ceiling frame, which send on no stored link (the limit "A lit plate that sees no end" below).
+3. **The cost.** On the Mac's deck the link pass takes 3.25 ms as built and 2.62 ms in its best measured form, where all link work must fit in about 0.57 ms to keep the volume within 1.0 ms of `main`. The stored links of decision 12 would bring the volume to an estimated 7 to 9 ms against 3.93 ms on `main`, with 13.8 MB of new buffers.
+
+The numbers are in the comments of #47 from 2026-11-29 and in the sections "The Mac trace before hardening" and "What this design does not do".
+
+**Two open design questions.** Each needs a design of its own before the walls can give a picture that is no worse than `main`:
+
+- A lit plate that sees no end sends nothing. It needs a way to send its light where its own side is open. On the timing deck 385 of 5,390 lit plates send on no stored link.
+- The link pass's cost. Each of about 1 million plate tests per frame derives its plate again. Stored derived plates, links built less often than every frame, and fewer links are not priced.
+
+**What would reopen it:** content with interiors that glowing surfaces light, where the washes and the leaks through walls are seen, and a design for both questions.
+
+**What stays:** the design works by its tests (154 green on the branch). The record of its decisions is this page. The issues #59 (the lit plate that sees no end) and #60 (the slanted wash at 0.72) describe faults of this design and not of `main`; they are closed, and their numbers stay in the limits below. The screen pixel's read as the third reader (#52) is parked with the links that it reads.
+
 ## The choice
 
 The user chose on 2026-11-28: "okay, two sides, let's implement it". A wall has two sides, and the light on one side stays apart from the light on the other side. Opaque walls (candidate C of the research document) stay the fallback if the prototype fails.
