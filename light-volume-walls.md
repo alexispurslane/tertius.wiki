@@ -254,6 +254,7 @@ The tests come first and they are the definition. They are GPU tests in `tests/T
 6. Nothing steps when the camera moves the grid by one cell: a crossing film of one wall scene, with the largest change of one frame.
 7. The tests of #49 and the known-answer tests of the volume stay green.
 8. The picture of the result: the 1:41 cockpit shot with glow sent in full and the shuttle as it is on `main`, beside the same shot today. The cabin floor must not rise (the Expected section of #47: at most 3.5 levels).
+9. The cost on the Mac: on the deck, the volume's GPU time is at most a few percent above that of `main`, and the six sweeps stay near those of `main` (section "The Mac trace before hardening").
 
 ## The screen pixel as the third reader (#52)
 
@@ -366,7 +367,7 @@ The first three tests exist on the branch of #47 with their measured values. #52
 7. **A sphere shows no new steps.** The largest step between neighbor pixels on the sphere of the #48 trial stays at its value before (6 levels).
 8. **No step at a cell border beside a wall.** The set of taken lobes changes where a pixel's home cell changes. A film of a camera that passes a wall gives the largest change of one frame.
 9. **The pictures.** The closed box, the 1:41 cockpit shot and one shot with a wall wash, each beside `main` with the shuttle as it is on `main`, with a settled exposure and the stops in the caption. No region is worse than on `main`.
-10. **The cost.** On the Mac, the time of the pixel's pass before and after from the trace tool is a first sign. One paid Linux job measures #47 and #52 together against `main`.
+10. **The cost.** One Mac trace of the deck against `main` comes before the hardening starts, by the rule of the section "The Mac trace before hardening": the read runs per pixel, so its cost grows with the render size. One paid Linux job measures #47 and #52 together against `main` and judges the fine cost.
 
 ### What the pixel's read does not do
 
@@ -384,7 +385,22 @@ The first three tests exist on the branch of #47 with their measured values. #52
 - **#48.** A reader still weights the directions by the cell face's axis in the final pass. The change for #48 (the surface's own normal) is separate and fits the same reader.
 - **Receivers that the capture does not hold**, such as glass.
 - **#50**, the 0.708 share of the lights after the first.
-- **Frame time.** The Mac cannot judge it. A later paid Linux job measures #49, #48 and #47 together.
+- **The fine cost of a frame.** A paid Linux job measures #47 and #52 together against `main` and judges it. The Mac gives the first sign, by the rule below.
+
+## The Mac trace before hardening
+
+Every change of the light volume's capture, sources, sweep or filters, and every change of the screen pixel's read, takes one Mac trace of the deck against `main` before its hardening starts. `main` is built in a checkout of its own. The report gives the two GPU frame spans and the two volume times, each with the path and the commit of the tree that was timed, from the run's own output.
+
+The reason is the night of 2026-11-29. The build of this design had 154 green tests and its hardening was half done when the first trace against `main` was read right:
+
+| Code | GPU frame span | Light volume | Six sweeps |
+|---|---|---|---|
+| `main` 4163e5a3b | 23.62 ms | 3.93 ms | 1.05 ms |
+| The branch of #47 at fda7e781b | 132.05 ms | 112.25 ms | 105.84 ms |
+
+The deck ran from frame 399, 120 frames at 1920 × 1080, headless, with the GPU at its top clock. The volume's work does not depend on the render size, so the branch gave about 7 frames per second at any render size. Until then this page said that the Mac cannot judge the frame time. A first trace of `main` that night was also wrong: `tools/demo-timing.sh` timed the branch's demo from an export of `main` that lay inside the branch's worktree ([#62](https://github.com/alexispurslane/tertius/issues/62)).
+
+The bar for the repair: the branch's volume on the Mac costs at most a few percent more than the 3.93 ms of `main`, and the six sweeps stay near 1.05 ms. A form that computes per tap what the link pass can compute once per frame does not meet it.
 
 ## Order of the work
 
