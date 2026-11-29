@@ -519,7 +519,7 @@ The first three tests exist on the branch of #47 with their measured values. #52
 
 ## The Mac trace before hardening
 
-Every change of the light volume's capture, sources, sweep or filters, and every change of the screen pixel's read, takes one Mac trace of the deck against `main` before its hardening starts. `main` is built in a checkout of its own. The report gives the two GPU frame spans and the two volume times, each with the path and the commit of the tree that was timed, from the run's own output.
+Every change of the light volume's capture, sources, sweep or filters, and every change of the screen pixel's read, takes one Mac trace of the deck against `main` before its hardening starts. `main` is built in a checkout of its own. If that checkout is an export of the repository with a git of its own, every commit in it is made with the hooks off (`git -c core.hooksPath=/dev/null commit`): the export carries `.githooks`, and its pre-commit hook starts the whole Rendering test run, which then runs beside any GPU job that holds the lock. That happened once on 2026-11-29 and was stopped after about 2 minutes. The report gives the two GPU frame spans and the two volume times, each with the path and the commit of the tree that was timed, from the run's own output.
 
 The reason is the night of 2026-11-29. The build of this design had 154 green tests and its hardening was half done when the first trace against `main` was read right:
 
