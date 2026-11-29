@@ -4,7 +4,7 @@ This page is the design for [#47](https://github.com/alexispurslane/tertius/issu
 
 ## Status: parked on 2026-11-29
 
-This design is built on the branch `t3/light-volume-wall-sides` and is not merged. The project orchestrator parked it on 2026-11-29. The branch stays on the remote, and pull request #55 is closed unmerged. [#47](https://github.com/alexispurslane/tertius/issues/47) stays open and goes on with a trial of the fallback, opaque walls.
+This design is built on the branch `t3/light-volume-wall-sides` and is not merged. The project orchestrator parked it on 2026-11-29. The branch stays on the remote, and pull request #55 is closed unmerged. The fallback, opaque walls, was tried on 2026-11-29 and does not ship either (see "The fallback that was tried" below). [#47](https://github.com/alexispurslane/tertius/issues/47) stays open in Backlog, because the fault of `main` that it describes is still there.
 
 **The three inputs of the decision**, all on the content that the user runs: `main` at 4163e5a3b against the branch at 3b4b2e8e3, with the fixed shuttle (sha256 `5fa69fb0be66`) from the shared content root.
 
@@ -22,6 +22,49 @@ The numbers are in the comments of #47 from 2026-11-29 and in the sections "The 
 **What would reopen it:** content with interiors that glowing surfaces light, where the washes and the leaks through walls are seen, and a design for both questions.
 
 **What stays:** the design works by its tests (154 green on the branch). The record of its decisions is this page. The issues #59 (the lit plate that sees no end) and #60 (the slanted wash at 0.72) describe faults of this design and not of `main`; they are closed, and their numbers stay in the limits below. The screen pixel's read as the third reader (#52) is parked with the links that it reads.
+
+### The fallback that was tried: opaque walls
+
+Opaque walls are candidate C of the research document. The trial is on the branch `issue-47-opaque-walls` (head 2619205e1, from `main` at 4163e5a3b). It is not merged and has no pull request.
+
+**The rule.** The trial changes 15 lines of the source pass (`volume_source.comp`). A cell face is a wall across its cell when its surface covers at least 0.9 of the cell's cross-section on the face's own axis. In such a cell, every direction that crosses the wall's plane (cosine to the plane's normal above 0.05) gets a clear share of 0, which means that no light passes. `main` stops such a direction only by the wall's area as that direction sees it, so a direction tilted along the wall keeps most of its light.
+
+**The tests.** Each value is a share of the value by arithmetic, unless the row says otherwise. `main` is its own build at 4163e5a3b. The parked walls are the branch `t3/light-volume-wall-sides` at its final head.
+
+| Test | `main` | Opaque walls | Parked walls |
+|---|---|---|---|
+| Light through a wall, tilted along it (share that passes) | 0.433 | 2.9e-4 | not run |
+| Light through a wall, across it (share that passes) | 1.03e-3 | 1.6e-5 | not run |
+| Wash along a wall | 0.454 to 0.458 | 0.374 to 0.375 | 0.945 to 0.952 |
+| Slanted wash | 0.422 to 0.427 | 0.395 to 0.399 | 0.721 to 0.726 |
+| Corner | 0.387 to 0.390 | 0.328 to 0.329 | 0.878 to 0.884 |
+| Wall's end | 0.483 to 0.522 | 0.429 to 0.469 | 0.880 to 0.974 |
+| Light behind a wall's end | 0.052 to 0.057 | 0.043 to 0.049 | 0.114 to 0.128 |
+| Closed box, walls inside cells / on cell borders (share of the inside light) | 1.47e-5 / 3.96e-8 | 9.7e-6 / 3.73e-8 | 8.7e-8 / 0 |
+| Box on a floor 1.6 cells under it, largest value at the three cell sizes | 0.141 / 0.141 / 0.035 | 0.135 / 0.135 / 0.027 | 0.122 / 0.122 / 0.021 |
+| Large emitter near a receiver | 0.9127 | 0.8430, outside its bound of 0.90 to 1.05 | not affected |
+
+**The cost.** None that the Mac trace of the deck can see: the frame span is 23.65 ms against 23.65 ms and 23.55 ms against 23.62 ms, and the volume takes 3.92 ms against 3.93 ms.
+
+**The pictures**, the trial minus `main`, red channel, 8-bit levels, mean of 120 frames, fixed shuttle:
+
+| Region | Opaque walls | Parked walls |
+|---|---|---|
+| Cockpit at 1:41, overhead panel | -6.1 | -17.5 |
+| Cockpit, right wall | -0.4 | -7.1 |
+| Cockpit, dark canopy | -1.5 | -6.1 |
+| Timing deck, floor in front of the camera (71.9 on `main`) | -23.5 | -30.2 |
+| Timing deck, left hull wall (46.3) | -8.5 | -7.6 |
+| Timing deck, lit right wall (75.0) | -12.9 | -13.8 |
+| Station terminal, every region | within 0.1 | 0 |
+
+**Why it does not ship.**
+
+- It dims every wash along a wall: 0.456 to 0.375 along a wall (18% less), 0.388 to 0.329 in a corner (15% less), 0.913 to 0.843 for a large emitter near a receiver. The cause is in the rule itself: a surface that spans its cells is a wall across them, so the row of cells that it lies in no longer adds up the light that the surface sends along itself at a grazing angle. A variant that exempts emitting cell faces brings the large emitter back to 0.91275. It is no repair, because every lit wall is such a source in the bounce passes.
+- The timing deck's floor gets 23.5 levels darker, and at most about 13 levels of its light on `main` are shown to be false. A replay of the rule on the deck's dump, with the plates' bounce light held, explains a fall of 15% of the floor's read, and the take loses about half of the floor's linear light. So most of the loss comes through the dimmer bounce light of the deck's own walls and ceiling, which is the same loss as in the washes.
+- On the fixed shuttle it removes about a third of the false light on the cockpit's overhead panel and almost none elsewhere. On the old shuttle (sha256 `796463e0bfdf`) it removes much more: 23.2 levels on the overhead panel and 12.3 on the whole frame.
+
+**What is left on `main`.** `main` carries light through a full-cover wall along the row of cells that the wall lies in: 0.433 of it in the test above. On the fixed shuttle this shows as about 17 levels on the cockpit's overhead panel, 7 at the right wall's foot and 6 on the dark canopy. The test goes to `main` with [#63](https://github.com/alexispurslane/tertius/issues/63) as a skipped test that names #47. A design that repairs it must neither lose the light of a plate that sees no end nor dim a wall's own wash, at a cost near that of `main`.
 
 ## The choice
 
