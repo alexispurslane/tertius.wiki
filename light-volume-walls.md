@@ -418,7 +418,9 @@ A prototype's switch is timed in both states at its first stop report. The cost 
 | Without all three | 7.61 ms | 1.44 ms |
 | `main` | 3.93 ms | 1.05 ms |
 
-The repair is decision 12. Of the 3.7 ms that remain over `main` without the three, the plate extents pass takes 3.10 ms.
+The repair is decision 12. Of the 3.7 ms that remain over `main` without the three, the link pass takes about 3.25 ms: the frame span is 132.05 ms with it and 128.80 ms when it returns at once, and its atomic writes do not cause the cost. The step stamps first put 3.10 ms under the plate pass and 0.21 ms under the link pass, because on MoltenVK a step's stamp can hold the next step's work. The plate pass costs 0.03 ms.
+
+So all link work together, the 26 cell links and the reader links and edge links of decision 12, must fit in about 0.57 ms to reach the bar below.
 
 **The bar for the delivery of #47**, on the Mac's deck: the volume costs at most 1.0 ms more than that of `main` (4.93 ms against 3.93 ms), and the six sweeps stay at or under 1.5 ms. A form that computes per tap what the link pass can compute once per frame does not meet it. If the built form does not reach the bar, the cost of the walls against the opaque-walls fallback is a question for the user.
 
