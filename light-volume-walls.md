@@ -180,6 +180,25 @@ If the two-lights store ever returns, the answer is half floats in the shared me
 10. A plate has one place, its mean point a step in front of it. It reads there and it sends from there. It sends by its area share to each link's end that its place sees (section "What causes each change"). Two earlier forms failed. Showing a plate's light where a path hits its rectangle lost the light of a strip beside the paths, and four tests of #22 failed. Showing it by area on every path that crosses its plane, without the test of what its place sees, opens a closed box at its corners.
 11. A plate's extent is decided once, from the six plates of its cell. The capture samples each cell face at 4 × 4 points, so it knows a plate's plane exactly and its edges only to one sample. Where another plate's plane crosses the plate's plane within one capture sample of an edge that lies inside the cell, that plane is the edge. A plate that meets the plate by sides (each in front of the other, or each behind the other) wins, and otherwise the nearest plane wins. An edge on the cell border stays, because the estimate put it there as an assumption and not as a measured end. Without this rule a rectangle reached up to a quarter cell too far or stopped short at a corner of a closed box, and the box leaked 0.045 and 0.032 of its inside light.
 
+## Forms of the sending rule that were tried
+
+A plate stops a path where the path hits its rectangle. That part did not change. Four forms of how a plate sends its light were measured on 2026-11-28, on the GPU or in a Python replay of the link code that reproduces the GPU's numbers on buffer dumps.
+
+| Form | Closed boxes, worst case (< 1e-3) | Red strip alone, share of `main` | Slanted wall wash (arithmetic = 1) | A wall's end |
+|---|---|---|---|---|
+| The code before the walls | open | 1 | 0.42 | 0.48 to 0.52 |
+| (a) A plate shows its light where a path hits its rectangle, with the order along the path | 0 with the corner rule | 0 | 0.80 | 0.766 |
+| (c) A plate sends its whole area share of the cell face, where a path crosses its plane inside its cell and its own place sees the path's end | 1.8e-4 | 0.91 | 0.64 | 0.88 to 0.97 |
+| (d) A plate sends the share of a cell-sized footprint around the crossing point that its rectangle covers | 4.9e-5 | 0.77 | 0.69 to 0.77 | not measured |
+| (s) No sending by links: the source rule of `main` per cell, with the stop test | 1.78 | 1 | far below | not measured |
+
+- Form (a) loses every plate that lies beside the paths, such as a strip 0.23 m wide in a 0.5 m cell. The coarser grid then has none of its light.
+- Form (d) moves the light of a half strip half a cell to the side, because the footprint is centered on the crossing point and not on the cell.
+- Form (s) shows that the built code has no half-way form. A cell's own source puts the light of a box's inside at a reference point outside the box. Stopping by links needs sending by links.
+- A plate that covers half of a cell face and is hit by a path passes nothing and sends half. The same plate beside the path passes half and sends half. The first case loses the passing light on purpose, so that a box is closed. Measured at a wall's end, form (c) still keeps more light than form (a), 0.88 against 0.766, because the paths beside the wall now get its light.
+
+**The fallback.** Opaque walls (candidate C of `docs/research/volume-cell-limits/README.md`) stay the fallback. That candidate is a separate, small change of the source pass of `main`. It uses none of the link code, and none of the columns above is measured for it.
+
 ## Acceptance conditions
 
 The tests come first and they are the definition. They are GPU tests in `tests/Tertius.Rendering.Tests`, written red on the head of #49, each at the three cell sizes unless a line says otherwise. Each bound is a share of the light on the lit side, by arithmetic where an exact value exists.
