@@ -209,7 +209,7 @@ A plate stops a path where the path hits its rectangle. That part did not change
 
 | Form | Closed boxes, worst case (< 1e-3) | Red strip alone, share of `main` | Slanted wall wash (arithmetic = 1) | A wall's end |
 |---|---|---|---|---|
-| The code before the walls | open | 1 | 0.42 | 0.48 to 0.52 |
+| The code before the walls | open at the cell level (see the note below) | 1 | 0.42 | 0.48 to 0.52 |
 | (a) A plate shows its light where a path hits its rectangle, with the order along the path | 0 with the corner rule | 0 | 0.80 | 0.766 |
 | (c) A plate sends its whole area share of the cell face, where a path crosses its plane inside its cell and its own place sees the path's end | 1.8e-4 | 0.91 | 0.64 | 0.88 to 0.97 |
 | (d) A plate sends the share of a cell-sized footprint around the crossing point that its rectangle covers | 4.9e-5 | 0.77 | 0.69 to 0.77 | not measured |
@@ -219,6 +219,8 @@ A plate stops a path where the path hits its rectangle. That part did not change
 - Form (a) loses every plate that lies beside the paths, such as a strip 0.23 m wide in a 0.5 m cell. The coarser grid then has none of its light.
 - Form (c) loses a part of a slanted wall's light. The cells cut a slanted wall into two pieces along its largest area axis, and only the piece of the crossing's cell sends. Form (e) removes that restriction and changes no other value of form (c). The replay predicted 0.775 for the slanted wall, and the GPU gives 0.776 to 0.781.
 - Form (d) moves the light of a half strip half a cell to the side, because the footprint is centered on the crossing point and not on the cell.
+- The row "The code before the walls" is the branch with the walls switched off. The own build of `main` at 4163e5a3b gives the same values for the wall wash (0.454 to 0.458), the slanted wash (0.422 to 0.427), the corner (0.387 to 0.390) and the wall's end (0.483 to 0.522), measured on 2026-11-29 with the tests copied into an export of `main`.
+- "Open" for the closed boxes is the cell-level test, which reads the stored light of the cell faces outside the box. `main` cannot run it, because it needs this design's buffer reads. By the picture, the boxes of `main` pass: the box with its walls inside cells shows 1.5e-5 of its inside light outside, and the box with its walls on cell borders 4e-8, against the bound of 1e-3. The fault of `main` shows in the box on a floor 1.6 cells under it, where the largest floor pixel reads 0.14 against this design's bound of 0.13, and in the shuttle, where the nose lamps' light reaches the cockpit through the hull.
 - Form (s) shows that the built code has no half-way form. A cell's own source puts the light of a box's inside at a reference point outside the box. Stopping by links needs sending by links.
 - A plate that covers half of a cell face and is hit by a path passes nothing and sends half. The same plate beside the path passes half and sends half. The first case loses the passing light on purpose, so that a box is closed. Measured at a wall's end, form (c) still keeps more light than form (a), 0.88 against 0.766, because the paths beside the wall now get its light.
 
