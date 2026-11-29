@@ -234,7 +234,7 @@ Four forms were tried in the replay, for one small plate at three tilts: aligned
 | Q: Q0, scaled per direction and per end cell to the amount of `main` | 1.688, 2.079, 2.079 | 2.500, 3.047, 3.201 | 1.95 times |
 | **qe, the rule: the shares of (e), scaled at the sweep's read by the plate's scale for the direction** | 1.000, 0.988, 0.997 | 1.000, 0.996, 1.011 | 2.34 times |
 
-- Q0 sends 18% too much power from a tilted plate, because the projection on a path counts the crossings of that path twice: once in their number and once in the share.
+- Q0 sends 18% too much power from a tilted plate, which is outside the accepted 15%, and up to 2.7 times too much along one direction.
 - Q overcounts. One plate's crossings for one direction land in up to four end cells, and each of those cells got the full amount of `main`. Even an aligned plate then sends 1.69 times the right amount.
 - No form sends where the right amount is 0.
 - Every form that works by crossings keeps a spread by the plate's place in its cell. One plate in one cell sends 0.81 to 1.42 of the mean along a direction under qe. A surface that spans many cells averages the spread out.
