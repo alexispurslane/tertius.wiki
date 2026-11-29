@@ -1,10 +1,71 @@
 # Walls in the light volume
 
-This page is the design for [#47](https://github.com/alexispurslane/tertius/issues/47). It builds on the fix of [#49](https://github.com/alexispurslane/tertius/issues/49) and leaves [#48](https://github.com/alexispurslane/tertius/issues/48) to its own change. The research behind it is `docs/research/volume-cell-limits/README.md` in the repository. The general description of the volume is [[Dynamic diffuse lighting and rough reflections|directional-light-volume]].
+This page is the design record for [#47](https://github.com/alexispurslane/tertius/issues/47): the layer rule that ships, and the two designs that were built before it and parked. It builds on the fix of [#49](https://github.com/alexispurslane/tertius/issues/49) and leaves [#48](https://github.com/alexispurslane/tertius/issues/48) to its own change. The research behind it is `docs/research/volume-cell-limits/README.md` in the repository. The general description of the volume is [[Dynamic diffuse lighting and rough reflections|directional-light-volume]].
+
+## What ships: the layer rule
+
+The user chose the layer rule on 2026-11-29, after the two designs below were built and parked. It is on the branch `issue-47-layer-rule` and goes to `main` with the pull request of [#47](https://github.com/alexispurslane/tertius/issues/47). The rest of this page describes the two parked designs: the walls (plates and links) and the opaque walls.
+
+### The model
+
+For each cell and each of the 32 directions, the sweep blends the light of up to four upwind cells. This page calls each of them a tap. A layer is the sheet of cells that share one coordinate on an axis.
+
+- **Who decides that a cell is a wall cell:** the source pass. A cell is a wall cell on an axis when one of its cell faces on that axis covers at least 0.9 of the cell's cross-section.
+- **Where that is stored:** in three sign bits of the value that the source pass hands to the sweep. That value is a sum of light and is never negative, so its sign bits were free. There is no new buffer and no extra read.
+- **What it causes in the sweep:** a wall cell drops the taps whose offset along the wall's axis is not 0, which are the taps that arrive across the layer. It keeps the taps that arrive along the layer. No weights are made whole again, so the dropped share is the light that met the wall. Where the wall's axis is the direction's major axis, every tap is dropped.
+- **The clear share:** for the kept taps, the wall's own two cell faces do not count in the clear share (the part of a direction's light that a cell lets pass). The cell's other cell faces count as before.
+- **The sign argument:** all 32 directions have a component on every axis. Inside a wall's layer, light that moves away from a face and did not come across the layer is on that face's side. So the direction's sign stands in for the record of sides that a cell does not have.
+
+One function, `tapCrossesAxis(offset, axis)`, states which taps cross an axis. The read of #49 uses it to keep taps: a cell face with surface reads only the taps across its axis. The sweep uses it to drop taps: a wall cell passes on only the taps along its layer.
+
+### What it measures
+
+`main` is 4163e5a3b; the layer rule is 97997790c. Test values are shares of the value by arithmetic unless the row says otherwise.
+
+| Measure | `main` | Layer rule |
+|---|---|---|
+| Light through a wall, tilted along it (share that passes) | 0.433 | 2.9e-4 |
+| Light through a wall, across it, 0.25 / 0.5 m cells | 1.03e-3 / 4.1e-4 | 1.6e-5 / 1.8e-5 |
+| Wash along a wall | 0.454 to 0.458 | 0.511 to 0.518 |
+| Slanted wash | 0.422 to 0.427 | 0.428 to 0.430 |
+| Corner | 0.387 to 0.390 | 0.375 to 0.379 |
+| Wall's end | 0.483 to 0.522 | 0.521 to 0.558 |
+| Light behind a wall's end | 0.052 to 0.057 | 0.059 to 0.063 |
+| Large emitter near a receiver | 0.9127 | 0.9932 |
+| The volume's time on the Mac's deck | 3.88 to 3.89 ms | 3.91 to 3.93 ms |
+| Timing deck, floor in front of the camera, fixed shuttle (8-bit red) | 71.9 | 10.7 darker |
+| Cockpit at 1:41, overhead panel / right wall / dark canopy, fixed shuttle | | 6.8 / 5.3 / 0.7 darker |
+
+The table of the opaque walls' trial below gives the same rows for the two parked designs.
+
+### The two parts pull against each other
+
+A second run kept the clear share of `main` on the kept taps. It shows what each part does alone:
+
+| Region or test | Layer rule | With the clear share of `main` | Opaque walls |
+|---|---|---|---|
+| Wash along a wall | 0.511 to 0.518 | 0.454 to 0.458, as `main` | 0.374 to 0.375 |
+| Corner | 0.375 to 0.379 | 0.335 to 0.338 | 0.328 to 0.329 |
+| Large emitter | 0.9932 | 0.9127, as `main` | 0.8430 |
+| Timing deck, floor in front (levels from `main`) | -10.7 | -21.9 | -23.5 |
+| Old shuttle's cockpit, overhead panel (levels from `main`) | +15.5 | -24.1 | -23.2 |
+
+Dropping the taps across a layer darkens the deck's floor by about 22 levels, as the opaque walls did. The clear share gives about 11 back, by passing light along every wall's layer undimmed. The stronger wash, the large emitter at 0.993 and the old shuttle's brighter panel are one mechanism. No trace shows how much of the deck's lost light was false: a replay of the bands of floor at the walls' feet explains only a few percent of their loss.
+
+### The known limit
+
+The sign argument holds for the light that the wall itself sends. It fails for another source inside the wall's own layer on the wall's other side, such as a lit floor that meets the wall inside the wall's cell. That light passes the wall, and the clear share lets it pass undimmed. This is [#68](https://github.com/alexispurslane/tertius/issues/68).
+
+- On the fixed shuttle the cockpit keeps about 10 of the overhead panel's 17 false levels and 5 of the dark canopy's 6.
+- On the old shuttle (sha256 `796463e0bfdf`) the cockpit's overhead panel is 15.5 levels brighter than on `main`.
+- Which layer a surface lies in depends on the cell borders, and they move with the camera. On the old shuttle's walk through the corridor the rule has one pop of its own, about 6 levels at a move of the 0.5 m grid. On the fixed shuttle's deck it has none, and at a move of the 1 m grid its steps are the same as those of `main` or smaller. The steps of `main` itself are [#67](https://github.com/alexispurslane/tertius/issues/67).
+- A slanted wall reaches 0.9 on no axis and stays as on `main`.
+
+The user saw both videos, the pop's frames and the table of the two parts, and accepted the limit with the rule.
 
 ## Status: parked on 2026-11-29
 
-This design is built on the branch `t3/light-volume-wall-sides` and is not merged. The project orchestrator parked it on 2026-11-29. The branch stays on the remote, and pull request #55 is closed unmerged. The fallback, opaque walls, was tried on 2026-11-29 and does not ship either (see "The fallback that was tried" below). [#47](https://github.com/alexispurslane/tertius/issues/47) stays open in Backlog, because the fault of `main` that it describes is still there.
+This design is built on the branch `t3/light-volume-wall-sides` and is not merged. The project orchestrator parked it on 2026-11-29. The branch stays on the remote, and pull request #55 is closed unmerged. The fallback, opaque walls, was tried on 2026-11-29 and does not ship either (see "The fallback that was tried" below). The layer rule above followed them and ships.
 
 **The three inputs of the decision**, all on the content that the user runs: `main` at 4163e5a3b against the branch at 3b4b2e8e3, with the fixed shuttle (sha256 `5fa69fb0be66`) from the shared content root.
 
