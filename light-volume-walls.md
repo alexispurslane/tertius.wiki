@@ -1,10 +1,10 @@
 # Walls in the light volume
 
-This page is the design record for [#47](https://github.com/alexispurslane/tertius/issues/47): the layer rule that ships, and the two designs that were built before it and parked. It builds on the fix of [#49](https://github.com/alexispurslane/tertius/issues/49) and leaves [#48](https://github.com/alexispurslane/tertius/issues/48) to its own change. The research behind it is `docs/research/volume-cell-limits/README.md` in the repository. The general description of the volume is [[Dynamic diffuse lighting and rough reflections|directional-light-volume]].
+This page is the design record for [#47](https://github.com/alexispurslane/tertius/issues/47): the layer rule that shipped, and the two designs that were built before it and parked. It builds on the fix of [#49](https://github.com/alexispurslane/tertius/issues/49) and leaves [#48](https://github.com/alexispurslane/tertius/issues/48) to its own change. The research behind it is `docs/research/volume-cell-limits/README.md` in the repository. The general description of the volume is [[Dynamic diffuse lighting and rough reflections|directional-light-volume]].
 
 ## What ships: the layer rule
 
-The user chose the layer rule on 2026-11-29, after the two designs below were built and parked. It is on the branch `issue-47-layer-rule` and goes to `main` with the pull request of [#47](https://github.com/alexispurslane/tertius/issues/47). The rest of this page describes the two parked designs: the walls (plates and links) and the opaque walls.
+The user chose the layer rule on 2026-11-29, after the two designs below were built and parked. It is on `main` since 2026-11-29: pull request [#69](https://github.com/alexispurslane/tertius/pull/69) merged as c0b1d63bf, and #47 is closed. Its known limit is [#68](https://github.com/alexispurslane/tertius/issues/68). The rest of this page describes the two parked designs: the walls (plates and links) and the opaque walls.
 
 ### The model
 
