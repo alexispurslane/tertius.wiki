@@ -34,7 +34,9 @@ After this ticket:
 | The draw rule | Map i draws the objects whose map is at most i. So the camera's frame's map, M − 1, draws every object, and map i < M − 1 leaves out the subtree of the frame below it. |
 | The map's axes | The axes of the map's frame, in world axes, as a quaternion R_i. World axes are the axes of camera-relative world space, which are the axes of the camera's frame. So the camera's frame's map has the identity. |
 | W, F, L | As in [environment-map.md](environment-map): the face size, 128 by default; `FacesPerFrame`, 1 by default; the specular levels, 6 at W = 128. |
-| A slot | One of the 6M faces of the served maps. Slot s is face s mod 6 of map ⌊s / 6⌋. |
+| A slot | One of the F faces that a draw draws, numbered across draws: draw n holds slots n · F to n · F + F − 1. With more than one map, the near map takes 3 of every 4 slots, and the others are far slots (#74). |
+| The near map | Map M − 1, the map of the camera's own frame. |
+| A turn | For one map, the fewest consecutive draws that draw all its slots from any frame (`EnvironmentFaces.TurnDraws`). |
 | Drawn for | The served chain, as frame ids root first, that the stored faces were drawn for. `EnvironmentMap` keeps it. It replaces today's `EnvironmentMap.FrameId`. |
 | Kept | Map i is kept when its frame and the frame below it, or the lack of one, are the same in the served chain as in the chain that the faces were drawn for. |
 | Capacity | The number of maps that the map images hold. It grows to M and never shrinks. |
@@ -66,7 +68,7 @@ Settled by this design:
     | The camera's frame hands off to its grandparent, with the camera in it | 6 (N − 1) faces | 12 faces: the two maps at and below the change of the chain |
     | A long step | 6N faces | 6N faces |
 
-11. In turn, drawn frame n draws the slots (n · F + k) mod 6M for k from 0 to F − 1. Slot s is face s mod 6 of map ⌊s / 6⌋. Reason: decision 5. The slots run map by map, so the six faces of one map are drawn within ⌈6 / F⌉ frames of each other, and a rough lobe that crosses into a neighbor face mixes faces of nearly one time. A frame with F ≤ 6 touches at most two maps. While M stays the same, every face is at most ⌈6M / F⌉ − 1 frames old. Across a change of M, a face of a kept map waits for its slot in the new schedule, so it can be up to ⌈6M_old / F⌉ + ⌈6M_new / F⌉ − 2 frames old.
+11. In turn, drawn frame n draws the slots n · F + k for k from 0 to F − 1. With one map, slot n draws face n mod 6. With M maps, slot n is the near map's when n mod 4 is below 3 (amended by #74, 2026-11-30): the near map's slots draw its six faces in layer order, and the other slots draw the far maps' 6(M − 1) slots in turn, far slot s being face s mod 6 of map ⌊s / 6⌋. Reason: decision 5, and the near map's light changes the most when the camera moves, so its faces wait the least. A map's turn is derived from this schedule (`EnvironmentFaces.TurnDraws`): at F = 1 with four maps, 8 draws for the near map and 72 for the far maps. While M stays the same, a face is at most its map's turn less one draw old. Across a change of M, a face of a kept map waits for its slot in the new schedule, so it can be up to its old turn plus its new turn less two draws old. Before #74 every slot was shared evenly, slot s face s mod 6 of map ⌊s / 6⌋, and every map's turn was ⌈6M / F⌉: in the shuttle the near map's diffuse light then lagged the walking eye by about 22 draws.
 12. A map is prefiltered only in a drawn frame that draws one of its faces. Otherwise its mips, its specular levels and its irradiance stay as they are. Reason: they are a pure function of the map's six faces ([environment-map.md](environment-map), "The prefilter"), so the same faces give the same bits. With F = 1, a frame prefilters one map, as today.
 13. A map leaves out the lights of the subtree that it leaves out, with its geometry and its emission. A light belongs to the entity that carries it, and decision 3 removes "the shuttle and its contents". So the cabin's lamps light the cabin's map and no other. The face pass sends each face's map index, and `environment_face.frag` keeps a light only when the light's map is at most the face's map. The main view, the captures and the transparent pass keep every light. Reason: with the lamps kept, the planet's map shows the ground under the shuttle lit by them, and the apron's diffuse light picks some of it up (see "Known limits").
 14. The sun's shadow maps and far shadows stay the scene's: one set per frame, as today. So a map that leaves out the shuttle still shows the shuttle's shadow on the apron, where the real apron has it. Reason: shadow maps per map multiply the shadow pass by M for a difference of a shadow under a ship. See "Later".
@@ -277,10 +279,8 @@ public ReadOnlySpan<FaceMask> FacesFor(long frame, ReadOnlySpan<long> served, bo
     if (served.Length > Capacity)
         Grow(served.Length);   // waits for the device; the new images hold nothing, so "drawn for" empties
     Span<FaceMask> faces = facesOfMaps.AsSpan(0, served.Length);
-    EnvironmentFaces.InTurn(frame, Setting.FacesPerFrame, faces);
-    for (int map = 0; map < faces.Length; map++)
-        if (EnvironmentFaces.RefreshesAll(DrawnFor, served, map, everyFace))
-            faces[map] = FaceMask.All;
+    EnvironmentFaces.Choose(frame, Setting.FacesPerFrame, DrawnFor, served, everyFace,
+        faces, blendDrawsOfMaps.AsSpan(0, served.Length));
     return faces;
 }
 
@@ -297,7 +297,9 @@ where
 - `served` = the served chain's frame ids, root first, from `EnvironmentChain.Serve`.
 - `Capacity` = the maps that the images hold.
 - `facesOfMaps` = an array of 42 `FaceMask`, reused, so a frame allocates nothing.
-- `InTurn` = clears `faces`, then sets the slots (frame · F + k) mod 6M for k from 0 to F − 1 (decision 11).
+- `Choose` = sets each map's faces and the draws of its easing: `InTurn`'s faces and the map's turn, or all six faces and one draw where `RefreshesAll`.
+- `InTurn` = clears `faces`, then sets the faces of the slots frame · F + k for k from 0 to F − 1, the near map on 3 of every 4 slots (decision 11).
+- `blendDrawsOfMaps` = the draws over which each map's published diffuse light moves to its new capture (#26): one turn of the map's own schedule.
 - `everyFace` = whether the draw refreshes every face of every map: the first draw of a still or a camera cut that keeps the camera's frame (`FrameHistory.PendingFrame.RefreshesEveryFace`).
 - `RefreshesAll` = `!EnvironmentChain.Keeps(drawnFor, served, map) || everyFace` (decision 10).
 - `DrawnFor` = the served chain of the stored faces, empty before the first submitted frame and after a growth.
@@ -333,7 +335,7 @@ The cases, for the cabin camera's chain of four and F = 1:
 | The shuttle climbs out of earth-surface into earth with the camera in it: (sun, earth, earth-surface, shuttle) becomes (sun, earth, shuttle) | 12: map 1 now leaves out the shuttle, and map 2 is now the shuttle's | 2 |
 | The camera jumps to another tree | 6M: no frame matches | M |
 
-While M stays the same, every face is at most ⌈6M / F⌉ − 1 frames old: 23 frames, 383 ms at 60 Hz, for four maps at F = 1. Across a change of M, a face of a kept map waits for its slot in the new schedule, so it can be up to ⌈6M_old / F⌉ + ⌈6M_new / F⌉ − 2 frames old: up to 35 frames, 583 ms, when the camera walks from the apron into the cabin, M from 3 to 4. `EnvironmentFacesTests` checks the bound. The maps of the ancestors lie in their own axes, so their faces age only by what moves in them and by the eye's motion.
+While M stays the same, a face is at most its map's turn less one frame old: at F = 1 for four maps, 7 frames for the near map and 71 frames, 1.2 s at 60 Hz, for the far maps. Across a change of M, a face of a kept map waits for its slot in the new schedule, so it can be up to its old turn plus its new turn less two frames old: up to 118 frames for a far map when the camera walks from the apron into the cabin, M from 3 to 4. `EnvironmentFacesTests` checks the bound. The maps of the ancestors lie in their own axes, so their faces age only by what moves in them and by the eye's motion.
 
 ## The prefilter of each map
 
@@ -592,9 +594,10 @@ The tests follow tests/STYLE.md: one behavior per test, named as a statement. Ea
 
 `EnvironmentFacesTests` (changed): today's four tests of `InTurn` keep their names with one map. New:
 
-- `OneFacePerFrameVisitsEveryFaceOfOneMapBeforeTheNextMap`
-- `AtOneFacePerFrameEveryFaceOfFourMapsIsDrawnOnceInTwentyFourFrames`
-- `FourFacesPerFrameCanFallInTwoMaps`
+- `TheNearMapGetsThreeOfEveryFourDraws`, `TheNearMapDrawsItsFacesInLayerOrderOnItsDraws`, `TheFarMapsShareTheOtherDrawsInTheirOldOrder` and `AtFourFacesPerFrameThreeOfTheFourSlotsFallInTheNearMap` (#74), which replace the tests of the even schedule: `OneFacePerFrameVisitsEveryFaceOfOneMapBeforeTheNextMap`, `AtOneFacePerFrameEveryFaceOfFourMapsIsDrawnOnceInTwentyFourFrames` and `FourFacesPerFrameCanFallInTwoMaps`.
+- `EachMapGetsAllSixFacesInOneTurnOfItsOwnScheduleFromAnyFrame` and `AtOneFacePerFrameTheNearMapsTurnIsEightDrawsAndTheFarMapsTurnIsTwentyFourDrawsPerFarMap`: each map's turn is the fewest draws that draw all its faces from any frame.
+- `WithOneMapADrawDrawsTheFacesAndEasesOverTheDrawsOfTheScheduleBeforeTheShare`: the camera in a root frame draws the same faces and pixels as before the share.
+- `WhenTheCameraLeavesAFrameTheNewNearMapRedrawsEveryFaceAtOnceAndTakesTheNearShareFromTheNextDraw`.
 - `AMapThatIsNotKeptRefreshesEveryFace`, `ADrawThatRefreshesEveryFaceRefreshesEveryMap`, `AKeptMapDrawsItsFacesInTurnInADrawThatRefreshesNoFace` (the last two renamed in t58-rcd6), which replace today's four tests of `RefreshesAll`. `EnvironmentChainTests` holds what "a map with no frame" and "a change of the camera's frame" become.
 
 `MapCodeTests` (new):
@@ -670,7 +673,7 @@ The existing tests:
 - (User) From outside, a lit interior gets the outside's map. Its lamps still light it directly.
 - (User) The shuttle's own hull is missing from the apron's map, so the apron beside it gets sky light where the hull stands.
 - A map keeps the scene's sun shadows (decision 14). The apron in the planet's map keeps the shuttle's shadow, which the real apron has too.
-- The faces of all maps share F faces per frame (User, decision 5). So a face is up to ⌈6M / F⌉ − 1 frames old while M stays the same: 23 frames, 383 ms at 60 Hz, for the cabin's four maps at F = 1, where today's map is up to 83 ms old. Across a change of M, a face of a kept map can be up to ⌈6M_old / F⌉ + ⌈6M_new / F⌉ − 2 frames old. The ancestors' maps lie in their own axes, so a turn of the ship does not age them. The cabin's map ages as today's map does, for what moves in the cabin. `FacesPerFrame` buys it back.
+- The faces of all maps share F faces per frame (User, decision 5), and the near map takes 3 of every 4 (#74). So at F = 1 for the cabin's four maps, a near face is up to 7 frames old, 117 ms at 60 Hz, and a far face up to 71 frames. Across a change of M, a face of a kept map can be up to its old turn plus its new turn less two frames old. The ancestors' maps lie in their own axes, so a turn of the ship does not age them, and their content seldom changes within a second: in the film's chase and climb shots the far maps' longer turn changed no ninth of the frame by more than 0.08 levels of 255. The share costs the faces pass 0.025 to 0.043 ms on the Linux GPU, because a near face draws every object. `FacesPerFrame` buys it back.
 - An off-chain frame takes its chain ancestor's map, which leaves out the chain frame below. Seen from Earth's surface, the Moon takes earth's map, which leaves out Earth: its night side loses the ground light from around the camera that today's single map gave it, which was not earthshine either.
 - The map images never shrink. A camera that once rode a chain of five keeps five maps' memory.
 - A chain longer than ever before waits for the device once, at the frame of the growth.
