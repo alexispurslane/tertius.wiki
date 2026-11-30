@@ -23,7 +23,7 @@ One compute dispatch, `contact_occlusion.comp`, runs once per render pixel after
 3. **The ratio.** The pass integrates the cosine over the arc between the two horizons of each slice in closed form, sums the slices, and divides by the same sum without blockers. So an open pixel gets exactly 1, whatever angles the noise gives. The paper's plain average is not 1 on an open surface for a finite number of slices, which would darken every open wall a little.
 4. **The tangent cut.** A step cuts its slab with the slab texel's tangent plane along the slice's own ray, so a flat surface's slab lies on its own tangent. A blocker within 0.002 × view depth of the point's own tangent plane counts as that plane, and the others sink by that tolerance. Without the cut and the tolerance, a flat floor seen at a grazing angle blocked up to 14 % of its own light, because its neighbors' slabs stood above its plane. The cut alone keeps both test floors open, axis-aligned and tilted. No test needs the tolerance, which was meant for the rounding of 16-bit normals: issue [#81](https://github.com/alexispurslane/tertius/issues/81).
 5. **The edge.** A blocker's weight falls to 0 over the last 20 % of the radius, so a blocker that crosses the radius fades instead of popping. The falloff also gives a slab whose front lies outside the radius almost no weight, because the line from the point enters that slab at the radius. So a thin pole in front of a far wall leaves no dark halo on the wall, whatever the pole's back gives: the mutant that gives every slab an endless back survived every test (mutant S08 in the research record).
-6. **The history.** The pass blends the share into a history of at most 8 draws, reprojected through the four taps of the surface test. The engine already uses those taps for its other histories. A pixel without history takes the new share alone.
+6. **The history.** The pass blends the share into a history of at most 8 draws, reprojected through the four taps of the surface test with `HISTORY_READER`, the accumulator's tap rule. A pixel without history takes the new share alone. The share does not go through the accumulator, `TemporalSignal`: that keeps a sample, two fast histories and a slow history of light per part in a pass of its own, rescales them by the exposure and clamps one into the other's box. A share from 0 to 1 needs none of that, so its blend stays in the dispatch that computes it.
 
 The composite multiplies only the diffuse indirect light by the open share: the environment's light and the light volume's, after `applyLightVolume`. Direct light keeps its shadow maps, glossy reflections keep the screen tracer, and emitted light does not change. Without the screen tracer there is no depth pyramid, no pass and no change.
 
@@ -33,9 +33,9 @@ The pass owns three RG16F images at the render size: R holds the share, G the hi
 
 - Every image has the size of the render targets.
 - The three images are distinct: the dispatch reads one history while it writes the other and the open share.
-- The set of each parity binds the other parity's history to read, its own to write, and the open share. The composite's light set binds the same open share.
+- The composite's light set binds the pass's current open share.
 
-A resize recreates the three images. So the renderer resizes the pass before the composite, which then binds the new open share. `ContactOcclusionPass.AssertInvariants` and `CompositePass.AssertInvariants` check the three facts on demand. The Debug build also checks them as contracts after each resize, and the sizes and bindings before each record.
+The set of each parity binds the other parity's history to read, its own to write, and the open share. `ContactOcclusionPass.Create` writes all of them in one place, and the render tests check them by their effect: the review of #71 removed a stored record of them, which only compared the writes with a copy made beside them. A resize recreates the three images, so the renderer resizes the pass before the composite, which then binds the new open share. `ContactOcclusionPass.AssertInvariants` and `CompositePass.AssertInvariants` check the three facts on demand, and the Debug build checks them as contracts after each resize and before each record. The renderer makes the pass exactly when the composite's constant `contactOcclusionOn` is on.
 
 ## Choices and why
 
@@ -103,5 +103,6 @@ The research record is `docs/research/contact-occlusion/README.md` in the reposi
 
 - The pass sees only what the screen shows, plus the back sides that the back-face pass supplies. A blocker outside the view, or hidden behind nearer geometry, does not darken a pixel.
 - It sees no geometry farther than 0.25 m.
+- A blocker counts only by the part of it that the screen shows within the radius, weighed where the line from the point enters it. So a blocker whose visible front lies outside the radius does not darken a point even where its body reaches inside: a floor point 5 cm behind a thick column gets no contact shadow. Issue [#84](https://github.com/alexispurslane/tertius/issues/84) weighs the best point inside the radius instead.
 - It removes the blocked share of the light, and it adds back no light for what the blocker itself reflects. Lost light is acceptable by the rendering goal.
 - Specular light is not occluded.
