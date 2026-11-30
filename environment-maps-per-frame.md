@@ -21,7 +21,7 @@ After this ticket:
 | A chain frame | A frame on the chain. |
 | Depth | The place of a chain frame on the chain, counted from the camera: 0 for the camera's frame, 1 for its parent, N − 1 for the root. |
 | An object | An instance, a point or spot light, or a puff of the snapshot. |
-| An object's chain frame | The nearest chain frame at or above the semantic frame that holds the object. For the owner of a frame, such as the shuttle's hull, the frame that holds it is the frame that it owns. For an object in another frame tree, it is the root of the chain. |
+| An object's chain frame | The nearest chain frame at or above the semantic frame that holds the object. For the owner of a frame, such as the shuttle's hull, the frame that holds it is the frame that it owns, and so it is for every entity attached to the owner, such as the hull's art (bug #86). For an object in another frame tree, it is the root of the chain. |
 | An object's chain depth | The depth of its chain frame. The snapshot carries it as `ChainDepth`. |
 | A map | The environment map of one chain frame: six faces, the radiance map's mips, the specular levels and the irradiance, as in [environment-map.md](environment-map). |
 | The map's frame | The chain frame that a map belongs to. |
@@ -174,7 +174,7 @@ where
 
 1. `BuildChain` walks from the camera's frame by `FrameTree.Parent` to the root. It writes one `RenderChainFrame` for each frame, and the frame's depth into an array by dense index. Every other entry of that array holds "not on the chain".
 2. `ChainDepths` makes one pass over the frames in dense order (decision 17). A frame on the chain keeps its depth. Any other frame takes the depth of `FrameTree.TreeParent`, and a frame without a tree parent, the root of another tree, takes N − 1.
-3. `BuildChunk` writes `ChainDepth` of each instance and each light from the depth of the dense frame that `TryGetRenderPoses` gives: the frame that the entity owns, or else the frame that it is in.
+3. `BuildChunk` writes `ChainDepth` of each instance and each light through `ChainDepthOf`: the depth of the frame that the entity's chain of attachments has at its root, when that root owns a frame, or else of the dense frame that `TryGetRenderPoses` gives: the frame that the entity owns, or else the frame that it is in (bug #86).
 4. `BuildPuffs` writes `ChainDepth` of each puff from the depth of its range's frame.
 
 The depths are read-only while the chunks run, so a parallel build gives the same depths as a serial one. A depth above 65,535 is written as 65,535. No frame tree reaches that, and the renderer merges every depth from 41 up anyway (decision 19).
@@ -258,6 +258,7 @@ The other kinds:
 |---|---|---|
 | The owner of a chain frame, such as the shuttle's hull seen from the cabin | The map of the frame that it owns | (User, decision 7) From inside, the hull takes the cabin's map. |
 | The owner of a frame off the chain, such as the shuttle's hull seen from the apron | The map of its chain frame, here the camera's frame | Its frame is off the chain. Its interior takes the outside's map too (User, decision 7). |
+| An entity attached to a frame's owner, directly or through other attached entities, such as the shuttle's art on its hull | The map that the owner takes | An attached entity is part of its root for every rule about frames. Before bug #86 it took the map of the frame that holds the owner, so from inside the cabin the art read the map outside the cabin, without the cabin's lamps. |
 | An object in another frame tree | Map 0, the root's | Decision 16 |
 | A light | Its carrier's map | It lights its own map and the maps outside it, and every pixel of the main view |
 | A lit puff | The map of its range's frame | Its ambient light is its map's mean radiance |
@@ -560,6 +561,9 @@ The tests follow tests/STYLE.md: one behavior per test, named as a statement. Ea
 - `AnInstanceInAnAncestorOnTheChainHasThatAncestorsDepth`
 - `AnInstanceInAFrameOffTheChainTakesTheDepthOfItsNearestAncestorOnTheChain`: a ship beside the shuttle, in earth-surface.
 - `AFrameOwnerTakesTheDepthOfTheFrameThatItOwns`: the hull, seen from its cabin, has depth 0.
+- `AnEntityAttachedToAFrameOwnerTakesTheDepthOfTheFrameThatItsRootOwns`, `ALightAttachedToAFrameOwnerTakesTheDepthOfTheFrameThatItsRootOwns` and `AnEntityAttachedToAnAttachedEntityTakesTheDepthOfTheFrameThatTheChainsRootOwns`: the hull's art, a lamp on the hull and a part of the art, seen from the cabin, have depth 0 (bug #86).
+- `AnEntityAttachedToTheOwnerOfAFrameOffTheChainTakesTheDepthThatTheOwnerTakes` and `AnEntityAttachedToARootThatOwnsNoFrameTakesTheDepthOfItsFrame`: the rule's bounds.
+- `AttachedEntityMapTests` (Host): every view of every demo scene, built with its art, gives each entity attached to a frame's owner the depth of that frame.
 - `ABodyInANumericFrameTakesTheDepthOfItsSemanticFrame`: a crate that falls in a falling frame of earth-surface.
 - `AnInstanceInAnotherTreeTakesTheDepthOfTheRoot`
 - `ALightTakesTheDepthOfTheEntityThatCarriesIt`
