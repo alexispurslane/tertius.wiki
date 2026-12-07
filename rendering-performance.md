@@ -2,7 +2,15 @@
 
 Ticket: `ter-pq5y`, the last member of the rendering upgrade epic ([rendering-upgrade.md](rendering-upgrade)). The user made it the coda of the epic on 2026-10-25.
 
-Current policy (2026-11-25) supersedes the historical Mac timing goals below. Judge renderer frame time and FPS exclusively on Linux Runpod. See the [GPU workbench guide](https://github.com/alexispurslane/tertius/blob/main/tools/runpod/WORKBENCH.md).
+## Current policy (2026-12-06)
+
+Decisions 9 to 11 replace decision 1 and the policy of 2026-11-25. Runpod is retired. Renderer cost is measured on `aleph`'s AMD Radeon RX 9060 XT (RADV), by matched interleaved A/B runs against `main` (`tools/ab-timing/`).
+
+- **The budget: 8.6 ms of GPU span per frame on aleph, at render scale 2/3.** That is 60 Hz on a GPU of the RTX 3060's speed, which is 0.52 of aleph's. At least 57% of Steam's users in November 2026 have a GPU at least that fast.
+- **The rule: shares.** The budget splits into one share for each part of the frame. A change passes when its part stays inside its share. It no longer meets a fixed gate over `main`.
+- **Free room in a share buys quality only against a visible fault.** The cheapest form that looks right still wins.
+
+The policy of 2026-11-25, kept as history: judge renderer frame time and FPS only on Linux Runpod.
 
 ## Goal
 
@@ -34,6 +42,35 @@ Hold the whole frame to a fixed budget of GPU time, once every feature of the ep
 ### Made by the user, later
 
 8. Superseded by the user on 2026-11-02: the renderer is temporal, by [temporal-renderer.md](temporal-renderer) and epic `ter-89xq`. Ticket `ter-nmbm` (2026-11-03) built the first accumulation: the direct signal, whose history averages the noise of ReSTIR DI over frames. The decision as it stood until then, kept as history: no technique blends a pixel's estimate with results from earlier frames: no temporal accumulation, no TAA and no temporal upscaling (user, 2026-10-25). The user wants each frame's image from that frame alone, as a design challenge. So the image has no grain that settles over frames, no ghosting and no smearing. Every other technique of "The techniques" is allowed, half-resolution reflections included.
+
+### Made by the user on 2026-12-06
+
+These replace decision 1. The Mac's budget of 12 ms was never met: its deck took 19.7 ms. And a gate in milliseconds does not carry over between GPUs. Main's timing script took 9.095 ms on the RTX 2000 Ada and 4.851 ms on aleph, so the old +0.30 ms gate of #129 was already 1.9 times looser on aleph.
+
+9. The budget is a whole frame of 60 Hz on the target GPU at render scale 2/3: 1280 × 720 pixels drawn and upscaled to 1920 × 1080 by FSR. The user's words: "Should always be 2/3 render scale". (User, 2026-12-06)
+10. The target GPU has the RTX 3060's speed, chosen from the Steam Hardware Survey of November 2026. Speed is a GPU's 3DMark Steel Nomad score as a share of the RX 9060 XT 16 GB's 3,820 (UL's ranking, updated 2026-11-22). The RTX 3060 scores 1,978, which is 0.52 of aleph's. So the budget is 16.7 ms × 0.518 = **8.6 ms of GPU span on aleph**. At least 57% of Steam's users have a GPU at least that fast. That count is a floor, because it counts the survey's 8.49% "Other" and the integrated GPUs without a score as slower. (User, 2026-12-06)
+
+    | Target GPU | Speed vs aleph | Steam users at or above | Budget on aleph at 2/3 |
+    |---|---|---|---|
+    | RX 6600 | 0.39 | 64% | 6.5 ms |
+    | RTX 2060 | 0.45 | 63% | 7.4 ms |
+    | **RTX 3060 (chosen)** | **0.52** | **57%** | **8.6 ms** |
+    | RTX 4060 | 0.60 | 47% | 10.1 ms |
+
+    Steel Nomad spreads GPUs wider than 1080p game averages do. It puts the RTX 4060 at 0.60 of aleph, and game reviews put it near 0.83. Tertius's own frame spreads wide too: the RTX 2000 Ada ran main's timing script at 0.53 of aleph's speed.
+11. A change's cost is judged by shares of the budget, not by a gate over `main`. The budget splits into one share per part of the frame: the light volume, the reflections, the shadows, the direct light, the upscale and the rest. A change passes when its part stays inside its share. Free room in a share buys quality only where a picture shows a fault. (User, 2026-12-06)
+
+Main at `48770f00d` on aleph, render scale 2/3, output 1920 × 1080, step stamps on, median GPU span less the headless capture pass, 2026-12-06:
+
+| Script | Span | Light volume | Reflections | Shadows | Direct light | FSR | The rest |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `ter-kh4g-crowd-timing` | 6.79 ms | 1.21 | 0.86 | 1.65 | 0.13 | 0.50 | 2.45 |
+| `temporal-upscale-timing` (deck) | 6.73 ms | 1.21 | 0.68 | 1.78 | 0.49 | 0.55 | 2.01 |
+| `ter-kh4g-cabin-timing` | 6.57 ms | 1.29 | 0.76 | 0.78 | 0.72 | 0.57 | 2.44 |
+| `temporal-upscale-timing --gray-box` | 4.83 ms | 1.04 | 1.06 | 0.19 | 0.54 | 0.55 | 1.44 |
+| `ter-kh4g-rect-lamps-timing` | 4.63 ms | 0.98 | 1.35 | 0.06 | 0.30 | 0.54 | 1.40 |
+
+The reflections are the ray plan, the reflection rays, the trace's resolve, the reflection share and the specular accumulation. The shadows are the shadow maps and the local shadows. The direct light is the direct pass plus key and fill. Main's heaviest timed scene leaves 1.8 ms of the 8.6 ms free. The shares are not set yet.
 
 ## The techniques
 
