@@ -712,18 +712,20 @@ The reduce pass computes the field point after it writes the planes, and stores 
 
 - A cube's wall through the outer cell's center now passes the sky as a wall elsewhere in its cell does: 0.348 of the open sky, up from 0.052.
 - The light that leaks into a closed box on a floor fell, and its pin moved to a lower band.
-- The wash of a slanted wall fell from 0.644 to 0.608.
+- The wash of a slanted wall fell from 0.644 to 0.608. The right value is 1, so this is lost light, and no still shows it. The fall is accepted.
 - One #148 test passes now. The other still fails by a small step at the 1 m grid's snap, which the field point did not move, so its cause lies elsewhere.
 
-**Cost and pictures.** Timed on aleph's RX 9060 XT at 1920 × 1080, five interleaved runs against main 4d16d49a6:
+**Cost and pictures.** Timed on aleph's RX 9060 XT at 1920 × 1080, five interleaved runs against main 6e53915e9 (after #134):
 
 | Leaving light pass, ms | main | field point |
 |---|---:|---:|
-| Timing cabin | 1.204 | 1.343 |
-| Timing deck | 0.518 | 0.546 |
-| Timing crowd | 0.361 | 0.389 |
+| Timing cabin | 1.204 | 1.300 |
+| Timing deck | 0.518 | 0.535 |
+| Timing crowd | 0.360 | 0.379 |
 
-The volume's own passes take 0.007 to 0.028 ms more. Of the cabin's rise, about 0.04 ms comes from the reader's loads of the field points, and the rest comes from the lines whose ends moved. The stills brighten the walls' bases beside the floors, most in the cockpit, where 9.6% of the pixels gain. A few floor patches beside wall bases and railing feet darken slightly. The ring of pixels around the cabin's roof wedge that no level sees grew, but the stills there are the same as main's, because the volume gave those pixels no visible light before.
+The volume's own passes take 0.007 to 0.026 ms more. The reader builds each corner's field point once per place and level, and that took about 0.04 ms off the cabin's first measurement. The rest of the rise comes from the lines whose ends moved. The stills brighten the walls' bases beside the floors, most in the cockpit, where 9.6% of the pixels gain. A few floor patches beside wall bases and railing feet darken slightly.
+
+A per-pixel map that copies the read's hand-down gives the share of pixels that no level sees (more than half of the weight blind). It falls in the cockpit from 6.13% to 1.68%. It rises in the cabin from 0.72% to 0.96% and in the seat still from 1.64% to 1.87%. Most new blind pixels lie around the cabin's roof wedge and in a strip at the cockpit's middle left. There, planes parallel to the surface block the lines at points hidden from the camera (#156). On main those lines ended on centers and passed, but the pixels read dark through them, so the stills there do not change. One sample is blocked in open air that the camera sees (#155). The cockpit's left wall's base line is newly blind because the floor's top blocks its lines, and that is real occlusion. The volume's debug overlay overstates the blind share: the screen-space bounce and the bloom carry its magenta onto pixels that are not blind.
 
 
 ### Build plan
