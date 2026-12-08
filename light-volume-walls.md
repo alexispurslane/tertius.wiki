@@ -1,6 +1,6 @@
 # Walls in the light volume
 
-This page is the design record for [#47](https://github.com/alexispurslane/tertius/issues/47): the layer rule that shipped, and the two designs that were built before it and parked. It builds on the fix of [#49](https://github.com/alexispurslane/tertius/issues/49) and leaves [#48](https://github.com/alexispurslane/tertius/issues/48) to its own change. The research behind it is `docs/research/volume-cell-limits/README.md` in the repository. The general description of the volume is [[Dynamic diffuse lighting and rough reflections|directional-light-volume]].
+This page is the design record for [#47](https://github.com/alexispurslane/tertius/issues/47): the layer rule that shipped, and the two designs that were built before it and parked. It builds on the fix of [#49](https://github.com/alexispurslane/tertius/issues/49) and leaves [#48](https://github.com/alexispurslane/tertius/issues/48) to its own change. The research behind it is `docs/research/volume-cell-limits/README.md` in the repository. The general description of the volume is [[Dynamic diffuse lighting and rough reflections|directional-light-volume]]. The design that replaces the light volume's sub-voxel marks with planes is the last section, "Planes per cell (#146)".
 
 ## What ships: the layer rule
 
@@ -571,3 +571,104 @@ Open questions that the prototype answers:
 2. How far do the known-answer tests of #49 move, now that a surface's light enters through links?
 3. How wide and how strong is the band on a wall's thin side?
 4. How many plate tests does a frame of the deck and of the cockpit need?
+
+## Planes per cell (#146)
+
+This section is the design of [#146](https://github.com/alexispurslane/tertius/issues/146). It replaces the solid 4 × 4 × 4 sub-voxel marks of Design P2 (PR [#129](https://github.com/alexispurslane/tertius/pull/129)) with a few planes per cell. The issue settles planes per cell and rejects planes per sub-voxel. The design comes before any GPU work. The CPU prototype and its pictures are in [`docs/research/light-volume-planes/`](https://github.com/alexispurslane/tertius/blob/7a76aca23d132ef9132a01740105a10db4bb2468/docs/research/light-volume-planes/README.md) on PR #129's branch.
+
+### Why the marks fail
+
+A mark is a solid sub-voxel: a quarter of a cell, so 0.25 m in the 1 m grid. The cabin's panels are thinner than that. So every mark rule trades a leak for a block: thick marks darken the floor and draw a black saw-tooth at the wall feet, starts inside marks read 0, and thin marks form a staircase that a segment slips through (#142, #143, #144, and the research comments on PR #129). A plane has no thickness and an exact position, so it has neither fault.
+
+### The model
+
+Terms:
+
+- A **bin** is the sums that one group of a cell's surface samples adds: area, area × unit normal and area × place, plus a mask.
+- A **plane** is a unit normal n, an offset d (the plane is n · x = d), the axis of its bin and a **mask**: 4 × 4 bits over the cell's face across that axis. A set bit says that the surface exists in that column of the cell.
+- A segment is **blocked** when it crosses a plane of a cell that it passes through, inside that cell's box grown by 1/8 cell on each side (the **seam margin**), at a column whose mask bit is set.
+
+What causes what:
+
+```mermaid
+flowchart LR
+  T[captured triangles] -->|column samples, atomic adds and ORs| B[18 bins per cell]
+  B -->|restriction: sums add| BC[bins of the coarser grids]
+  B --> R[reduce: the 6 largest bins]
+  BC --> R
+  R --> P[6 planes per cell]
+  P --> TAP[tap check: the line between two cell centers]
+  P --> FV[face visibility: the line from a face to a neighbor center]
+  P --> RD[reader: the line from the start to each front corner]
+  TAP --> SW[sweep and filter: the lobes]
+  FV --> SW
+  SW --> RD
+  RD --> DA[open share and light at the pixel]
+```
+
+1. **The capture writes the bins.** Each triangle samples the columns of each level that it reaches, 4 per cell side along its largest normal axis, as the paint capture does. A column center inside the triangle adds its sums to one bin of the cell that holds the sample. The bin is the triangle's signed facing (6) and the third of the cell, along that axis, in which the triangle's plane crosses the cell's middle line (3). So a cell has 18 fixed bins, and every sum is an integer atomic add into a known address: there is no sort and no claim of a slot. Every column that the triangle overlaps, even in part, ORs its mask bit into every cell along the axis that the surface's piece in that column reaches. A cell that gets only mask bits from a triangle also gets its plane at 1/256 of a sample's weight, so that the bits have a plane.
+2. **The restriction gives the coarser grids their bins.** As today's marks, a coarser level captures only outside the finer grid. Inside it, each child bin adds its sums to the parent's bin of the same facing and of the third where the child's plane crosses the parent's middle line, and ORs each 2 × 2 block of its mask into one parent bit.
+3. **The reduce pass writes the planes.** One invocation per cell keeps its 6 bins of largest area, ties to the lower bin index, and drops the rest. A kept bin's plane has the normalized summed normal and passes through the area-weighted mean place. Integer sums and a fixed tie rule make the planes the same on every run on one machine.
+4. **Three passes read the planes through one test.** The tap check, the face visibility and the reader each ask whether one segment is blocked. The outer grid's edge by rays asks the same of a ray to the box face.
+
+Who owns what: the capture owns the bins, the reduce pass owns the planes, and nothing else writes either. The face buckets (`areaNormal`, `surfacePlaces`) stay the light's records. The bins do not replace them, because the face sums are weighted by the hand-over's ownership on the coarser levels until the restriction, follow the paint's levels and skip movers' samples that the occupancy needs. Whether the faces' geometric sums can later derive from the bins is a question for after the build.
+
+### The forks, settled
+
+All numbers are from the cabin frame (`demo-exit`, cabin camera, tick 399) at 480 × 270 on the CPU copy. A **real leak pixel** has an open share more than 0.1 above both the exact reader (the reader's model with rays against the true triangles) and a ray count of 1,024 rays per pixel. P with the gate, the branch head, has 42. The planes have 12, and at each of them the exact reader is itself 0.11 to 0.20 above the ray count.
+
+| Fork | Choice | Reason |
+|---|---|---|
+| K | 6 | K = 2, 3, 4, 6: 245, 105, 16 and 12 real leak pixels. 6 planes keep 99% of the surface area in every grid. |
+| Mask resolution | 4 × 4 | 8 × 8 gives a little more light at the feet (0.038 and 0.040 against 0.032 and 0.033) and 15 real leak pixels, but needs 4 times the capture's columns. 4 × 4 matches today's paint columns. |
+| Mask coverage | Conservative | Point samples at the column centers leave holes where a slanted surface's sample falls in the next cell: 253 real leak pixels against 12. |
+| Grouping | 6 facings × 3 height bins, fixed | One bin per facing averages two parallel surfaces of one cell into a plane between them: 49. Two height bins: 49. Three: 12. A slot claimed with an atomic compare-and-swap would depend on the order of the atomics. |
+| Thin panels | Nothing special | A panel's two faces fall into opposite facings, so each gets its own plane. |
+| Past the K-th plane | Drop | Merging into the nearest kept plane tilts it: 329 against 85 at K = 4. An opacity for the dropped area would bring back the marks' blur. |
+| Seams | Margin of 1/8 cell | Neighbor cells fit their planes alone, so a folded panel's pieces do not meet at the shared face: 61 without the margin, 12 with 1/8 or 1/4 cell. |
+| Sides | Both ways | One-sided planes: 22,849. Surfaces captured from one side and unreliable winding. |
+| Tap check | The line between the two cell centers, binary | The 16-ray bundle rounded at 0.5 passes a tap when a panel's edge crosses half of it: 272. Rounded at 0.75 it closes the leaks but loses a third of the light at the feet. The line costs one segment per tap. |
+| Face visibility | One line from the face's place, 0.02 cell off it, without its own plane | It wrongly closes 11 to 12% of the neighbor centers that rays see, against 24 to 31% for today's marks, and wrongly opens 0.7 to 3.3% against 1.9 to 4.5%. |
+| Reader | The level's own planes, binary per corner, start 0.25 cell off | No start test and no corner-center occupancy remain, because a plane has no inside. The finest level's planes change nothing. A start of 2 cm still crosses fitted planes that lie a few centimeters off a curved surface: 2.2% of the frame with every corner closed and 435 dark specks, against 0.33% and 237. |
+
+The result on the cabin: the wall feet show the exact reader's thin crease line and no saw-tooth, the overhead panels and the roof pass no light, and no start is blocked. The dark specks (188) are at the exact reader's level (185), so they belong to the reader's model.
+
+### Cost
+
+From the CPU count on the cabin frame. The GPU time is not measured.
+
+| Item | Planes | Today |
+|---|---|---|
+| Stored per cell | 6 planes × 64 bits = 48 bytes (673 KB in all) | 2 sets of marks × 64 bits = 16 bytes (224 KB) |
+| Transient per cell | 18 bins × 32 bytes = 576 bytes (8.08 MB), from the capture to the reduce pass | none |
+| Capture writes on this frame | about 855,000 atomic writes at most: 106,781 sampled columns × 7 adds and 106,781 mask ORs | the marks' ORs, one per touched word and set |
+| Tap check | 1 segment per tap, 0.74 plane tests per segment | 16 rays per tap |
+| Reader | 5.1 plane tests per corner segment, 8 bytes each | 5.6 bilinear plane samples and 4.2 gate reads per corner |
+| Face visibility | 1 segment per neighbor center | up to 3 walks and a walk back |
+
+A plane packs into 64 bits: the normal as 2 × 12 octahedral bits, the offset as 16 bits, the facing as 3 bits and the 16-bit mask. An empty mask marks an empty slot. The frame writes `sweepPrep` and `field` only after the reduce pass, so the bins can share their memory if no pass reads them across frames. The build checks that. The per-pixel read cost (#137) should not grow, but only an A/B on aleph can say.
+
+### Prior art, and how its situation differs
+
+- **Contours in sparse voxel octrees** (Laine and Karras, "Efficient Sparse Voxel Octrees", 2010). Each voxel stores a contour: a pair of parallel planes that bounds the surface in the voxel more tightly than the cube. The octree serves primary rays cast on the GPU, with voxels near pixel size, built offline for static scenes, and a voxel with two surfaces is subdivided further. Ours differs on each point: the grid is fixed and coarse (0.25 to 1 m), the scene moves, so the planes are fitted every frame with atomics, and the tests are few segments between cell centers. A cell cannot subdivide, so it keeps several planes, and a plane has no thickness because the panels are thin.
+- **Hermite data in dual contouring** (Ju, Losasso, Schaefer and Warren, "Dual Contouring of Hermite Data", 2002). Each cell edge that the surface crosses stores the crossing point and the normal, and a quadratic error function places one vertex per cell to build a mesh with sharp features. It needs a signed volume, an inside and an outside at the grid's corners, and it runs offline or at interactive rates on one model. Ours keeps the idea of storing surface positions with normals per cell, but it has open, one-sided and thin surfaces with no inside, so it stores area-weighted sums per bin and tests segments against the planes directly. Like dual contouring's pieces, the planes of neighbor cells do not meet exactly, and the seam margin closes those cracks.
+- **BSP trees:** only the idea of planes carries over, not the tree.
+
+### What planes do not fix
+
+- **The sweep's blur.** With lobes from rays, the planes' reader is within 0.004 of the exact reader in every region of the cabin. With the sweep's lobes the dark right wall gets 0.040 against 0.091, and the feet 0.032 and 0.033 against 0.061 and 0.055. The sweep moves light along 32 fixed directions through bilinear taps, so its light spreads sideways and is lost where taps stop at a surface.
+- **The reader's corner cells.** Their centers lie up to half a cell from the point. At a crease the reader closes the corners behind the other wall and draws a thin dark line, and the exact reader draws the same line.
+- **The reader's start offset.** A fitted plane can lie a few centimeters off a curved surface, so the start stays 0.25 cell off the surface.
+
+### Build plan
+
+1. The layout: the bins, the packed planes and their C# copy in `LightVolumePass`, with a C# reference fit of the planes from triangles for the tests.
+2. The tests, red first: a thin panel lit from either side, a folded panel across a cell face (the seam), a wall and a parallel panel in one 1 m cell, a slanted wall, a panel's edge across a tap, and the skipped tests of #144.
+3. The capture: write the bins on the occupancy path, in place of the marks. Check every bin's sums and mask against the C# reference on all three levels, as the marks' reference test does today.
+4. The restriction of the bins to the coarser grids, and the reduce pass.
+5. One GLSL test, `planeSegmentClear(level, a, b)`, with the seam margin.
+6. The tap check on it: the line between the centers, in `volume_source.comp` and `volume_source_border.comp`. The tap table `volume_tap_lut.glsl` goes.
+7. The face visibility on it, in `volume_vis.comp`.
+8. The reader on it, in `volumeSampleLobes`: `segVisDirect`, the gate and the start and corner occupancies go.
+9. The edge by rays on it. Then remove both sets of marks and update `ARCHITECTURE.md`.
+10. Stills of the cabin, the cockpit and one open scene against `main`, and an A/B on aleph against the 8.6 ms budget. Then the hardening.
