@@ -676,14 +676,14 @@ Rejected: a read that no corner sees takes the light of the blocking plane's cel
 2. A line starts at the stand-off of the finest grid that holds the place: `p + (0.25 × that grid's cell + inset) · n`.
 3. A level supplies only its cell centers' light, its share and its seen weight.
 
-**Narrowed to the handed-down weight.** The pure model misbehaved in time. On the timing cabin it raised the leaving-light pass ("ray plan") from 0.973 ms (the hand-down on each level's own lines) to 1.511 ms. So the rule now applies only to the weight that a finer level handed down:
+**Narrowed to the handed-down weight.** The pure model misbehaved in time. On the timing cabin it raised the leaving light pass ("ray plan") from 0.973 ms (the hand-down on each level's own lines) to 1.511 ms. So the rule now applies only to the weight that a finer level handed down:
 
 - A level reads its own part of the weight, what the finer levels left by their shares, by its own lines from its own stand-off, as before the hand-down.
 - It reads the handed-down part by the model above, and only while some weight is handed down.
 - The bounce-1 gather reads by each level's own lines.
 - The #137 corner bits of a level that reads handed-down weight come from the handed-down lines, and the miss blends both parts from them.
 
-| Leaving-light pass, ms (aleph, RX 9060 XT, 1920 × 1080 at 2/3 scale) | main | before the hand-down | pure model | narrowed |
+| Leaving light pass, ms (aleph, RX 9060 XT, 1920 × 1080 at 2/3 scale) | main | before the hand-down | pure model | narrowed |
 |---|---:|---:|---:|---:|
 | Timing cabin | 0.268 | 0.918 | 1.511 | 1.198 |
 | Timing deck | 0.221 | 0.450 | 0.657 | 0.515 |
@@ -717,7 +717,7 @@ The reduce pass computes the field point after it writes the planes, and stores 
 
 **Cost and pictures.** Timed on aleph's RX 9060 XT at 1920 × 1080, five interleaved runs against main 4d16d49a6:
 
-| Leaving-light pass, ms | main | field point |
+| Leaving light pass, ms | main | field point |
 |---|---:|---:|
 | Timing cabin | 1.204 | 1.343 |
 | Timing deck | 0.518 | 0.546 |
