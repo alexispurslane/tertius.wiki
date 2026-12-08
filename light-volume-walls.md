@@ -692,6 +692,40 @@ The stills of the narrowed form match the pure model's: the seat back's patch is
 
 **What the rule does not fix: field mixing.** A coarse cell that holds a closed box's wall mixes the light of the wall's two sides. A line can reach that cell's center legally, and the cell's light then holds some of the box's inner light. After the rule, all the remaining excess of the closed-box-on-a-floor test was field mixing: with the coarser corners whose cell holds planes left out, the red under the box was gone. The tests pin it, and its fix is a separate decision.
 
+### The cell's field point (decided 2026-12-08, #157)
+
+The cockpit's walls read blind under #129: the reader's lines to their corners ended at cell centers that lay on a floor's or a wall's plane, so each line met that plane at its end. A wall beside a floor whose plane held a row of 0.25 m corner centers saw none of those corners. The first fix, a rule that a line's end ignores the surface that it lies on, made the wall seen but dark: the light at those centers was the light inside the floor. So the decision moved the light itself.
+
+**The model.** Each cell's light lives at a field point in the cell's open space.
+
+1. A cell's field point is its center, unless the center lies within 1/8 cell of one of the cell's planes, at a place where that plane's mask cover is at least 1/4. Then the field point moves along the plane's normal to 1/8 cell in front of the plane, on the side that the plane faces.
+2. The capture evaluates the cell's light at its field point.
+3. Every line that reads or carries a cell's light ends at its field point: the reader's own lines, the handed-down lines, the taps, the face visibility and the edge by rays.
+
+The reduce pass computes the field point after it writes the planes, and stores it as one 32-bit word per cell: the offset from the center in 10 signed bits per axis, in steps of 1/1024 cell. It replaces the line-ends rule.
+
+**A thin wall through a center.** Such a wall has one plane for each face, and they face apart. The planes move the point in their order, largest first, each while the point still lies within 1/8 cell of it. So the larger face moves the point past itself, and that can be either face. The other face then lies 1/8 cell plus the wall's thickness from the point, and moves nothing. Each face's plane stops every line through the wall, so the choice opens no leak. A 2 cm slab through a row of centers stays dark on its far side on all three levels, with the emitter on either side.
+
+**One exception: the border taps' coarse end.** A border tap takes its light from a coarser cell. That end stays on the coarser cell's center. The finer grid's snap moves its border across the coarser cells. With the coarser field point, the border cells beside a thin baffle's edge took light from behind the baffle on one side of the snap only: the 0.25 m grid's snap changed an end wall's light in a corridor by 2.3%, against the snap rule's 0.2%.
+
+**What changed in the tests.**
+
+- A cube's wall through the outer cell's center now passes the sky as a wall elsewhere in its cell does: 0.348 of the open sky, up from 0.052.
+- The light that leaks into a closed box on a floor fell, and its pin moved to a lower band.
+- The wash of a slanted wall fell from 0.644 to 0.608.
+- One #148 test passes now. The other still fails by a small step at the 1 m grid's snap, which the field point did not move, so its cause lies elsewhere.
+
+**Cost and pictures.** Timed on aleph's RX 9060 XT at 1920 × 1080, five interleaved runs against main 4d16d49a6:
+
+| Leaving-light pass, ms | main | field point |
+|---|---:|---:|
+| Timing cabin | 1.204 | 1.343 |
+| Timing deck | 0.518 | 0.546 |
+| Timing crowd | 0.361 | 0.389 |
+
+The volume's own passes take 0.007 to 0.028 ms more. Of the cabin's rise, about 0.04 ms comes from the reader's loads of the field points, and the rest comes from the lines whose ends moved. The stills brighten the walls' bases beside the floors, most in the cockpit, where 9.6% of the pixels gain. A few floor patches beside wall bases and railing feet darken slightly. The ring of pixels around the cabin's roof wedge that no level sees grew, but the stills there are the same as main's, because the volume gave those pixels no visible light before.
+
+
 ### Build plan
 
 1. The layout: the bins, the packed planes and their C# copy in `LightVolumePass`, with a C# reference fit of the planes from triangles for the tests.
