@@ -576,6 +576,8 @@ Open questions that the prototype answers:
 
 This section is the design of [#146](https://github.com/alexispurslane/tertius/issues/146). It replaces the solid 4 × 4 × 4 sub-voxel marks of Design P2 (PR [#129](https://github.com/alexispurslane/tertius/pull/129)) with a few planes per cell. The issue settles planes per cell and rejects planes per sub-voxel. The design comes before any GPU work. The CPU prototype and its pictures are in [`docs/research/light-volume-planes/`](https://github.com/alexispurslane/tertius/blob/7a76aca23d132ef9132a01740105a10db4bb2468/docs/research/light-volume-planes/README.md) on PR #129's branch.
 
+**Decision (user, 2026-12-07):** the planes are the light volume's surface model. The GPU build on PR #129 removed the cabin's saw-tooth and the deck's dark band, and it costs less than the marks in the cabin and on the deck. Every approach built on occupancy marks is dropped: package P, the reader's gate ([#142](https://github.com/alexispurslane/tertius/issues/142)) and finer sub-voxels ([#143](https://github.com/alexispurslane/tertius/issues/143), closed). A light-volume fault from now on gets its fix inside the planes model.
+
 ### Why the marks fail
 
 A mark is a solid sub-voxel: a quarter of a cell, so 0.25 m in the 1 m grid. The cabin's panels are thinner than that. So every mark rule trades a leak for a block: thick marks darken the floor and draw a black saw-tooth at the wall feet, starts inside marks read 0, and thin marks form a staircase that a segment slips through (#142, #143, #144, and the research comments on PR #129). A plane has no thickness and an exact position, so it has neither fault.
