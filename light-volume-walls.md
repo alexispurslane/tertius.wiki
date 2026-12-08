@@ -674,3 +674,214 @@ A plane packs into 64 bits: the normal as 2 × 12 octahedral bits, the offset as
 8. The reader on it, in `volumeSampleLobes`: `segVisDirect`, the gate and the start and corner occupancies go.
 9. The edge by rays on it. Then remove both sets of marks and update `ARCHITECTURE.md`.
 10. Stills of the cabin, the cockpit and one open scene against `main`, and an A/B on aleph against the 8.6 ms budget. Then the hardening.
+
+## Rest cache of the capture (#151)
+
+This section is the design of [#151](https://github.com/alexispurslane/tertius/issues/151). The build starts after #129, #137 and #134 merge. The research tree was a local worktree of `t3/cell-center-light-field` at 41ea054bd with switches that the build does not keep.
+
+**Decision (user, 2026-12-07):** design A. The cache keeps only the capture's integer sums of the surfaces at rest: the bins and the words that the capture adds to the cell faces. The reduce, the tap check, the face visibility and every later pass still run on every cell in each frame. Design B, which also kept planes, taps and face visibility per cell, is rejected. Movers are captured in every frame, and the result must equal a full capture bit for bit on one machine.
+
+### Terms
+
+- A **full capture** is today's capture: the frame clears the sums, and one dispatch takes every job of the frame.
+- **Equal** means that every word that the capture writes is the same as a full capture's word on the same machine: the faces' records (`areaNormal`, `color`, `source`), their place words (`surfacePlaces`) and the bins. The restriction and every later pass then read the same words, so they write the same words.
+- The **anchor** is a point of the 1 m lattice of the camera's frame. The capture computes every coordinate from it (below).
+- A **lattice cell** is a cell of a level's lattice, named by its integer place from the anchor.
+- A **weight-1 capture** of a cell is what the capture adds to the cell when no finer grid exists: every sample counts at its full area, and no bin is left to the restriction.
+
+### The capture of a still surface depends on the camera today
+
+A test in the research tree captured a still sphere and slab with the camera at two places 1 to 3 mm apart, in one placement of the grids. Every bin is the same in both captures in exact arithmetic. On the GPU, a word differed in 257 of 660 used bins of the 0.25 m grid, 220 of 813 of the 0.5 m grid and 194 of 691 of the 1 m grid.
+
+The cause is the coordinates. The snapshot gives each instance's place relative to the render origin, which is the eye at the tick, in floats. The grid's corner is also relative to the camera. The capture computes the corners of a triangle as (v − grid) / h from these floats, so each eye position rounds them differently. In the 0.25 m grid, a sample of one column's area adds 256 × 256 place words per cell. A corner that moves by one float step at 15 m (0.95 µm) then moves its place word by about a quarter of a unit, so its rounding flips often.
+
+So a cache of today's capture cannot equal a full capture. The first step of the build makes the capture a function of the surfaces and the lattice alone (the lattice-exact capture, below).
+
+### The model
+
+Each level's cells are of three kinds, by the place of the next finer grid. The finest level has only owned cells.
+
+| Kind | Which cells | What the capture writes there |
+|---|---|---|
+| Owned | No part of the finer grid lies in the cell. | The weight-1 capture. It depends on the surfaces and the anchor only. |
+| Band | The cell holds part of the finer grid's outermost layer of cells, or the finer grid's face crosses it. | Paint weighed by the share, which follows the camera's place continuously. Bins outside the finer grid. |
+| Inner | The cell lies wholly inside the finer grid's inner cells, whose share is 1. | Nothing, after the lattice-exact capture. The restriction fills the cell. |
+
+What causes what:
+
+```mermaid
+flowchart LR
+  GS[grid step, first frame, new anchor] -->|cells that the cache does not hold| D[dirty cells]
+  IC[change of an instance at rest] -->|ledger diff: old and new boxes| D
+  D --> CU[cache update: clear, then capture the at-rest triangles into those cells]
+  CU --> C[(rest cache: weight-1 at-rest sums per lattice cell)]
+  C --> ST[start pass: owned cells copy the cache, band and inner cells start at 0]
+  ST --> FC[frame capture: movers in every cell, at-rest surfaces in band cells]
+  FC --> R[shading, outgoing light, restriction, reduce and every later pass, unchanged]
+```
+
+Who causes a change and where its result is stored:
+
+- The grids' placement causes the entry of cells. The light volume compares the grid's box with the box that the cache holds (the **held box**) and marks the cells outside it.
+- The snapshot causes the changes of instances at rest. The light volume compares the snapshot with its **ledger**, the record of what the cache holds, and marks the boxes that changed. The simulation marks nothing.
+- The cache update stores the result in the **rest cache**. The start pass and the frame capture store the frame's sums in the volume's buffer, as today.
+
+### Storage
+
+- **The rest cache**, one buffer. Per level, it holds side³ slots, and a lattice cell's slot is its place modulo the side along each axis. The grid covers exactly side lattice cells per axis, so each of its cells has its own slot, and a grid step reuses the slots of the slab that leaves. No data moves.
+- Per slot, the at-rest words: 18 bins of 32 bytes (576 bytes), and per face the record's three capture words (48 bytes) and the place words `owned`, `plain` and `plainNormal` (48 bytes). The movers' place words stay out, because they are 0 for surfaces at rest. That is 1,152 bytes per cell and 16,155,648 bytes (15.4 MiB) for the 14,024 cells.
+- One occupancy bit per slot: the slot holds a word that is not 0. One dirty bit per slot for the cache update.
+- **The ledger**, on the CPU, has one entry for each instance at rest whose box meets a held cell. The entry holds the instance's key (entity, generation and part) and the inputs of its capture:
+  - the mesh and its level of detail per grid level,
+  - the material,
+  - the capture's flags (mirrored, cutout) and if the instance holds a light,
+  - its rows relative to the anchor,
+  - its box of cells per level.
+- **The held box** of each level and **the anchor**, with the camera's frame that the anchor belongs to.
+
+Meshes, materials and textures never change after their upload, and a material's textures arrive in the same batch or an earlier one. The level of detail of #134 depends on the grid level and the instance's scale only. So the key and the inputs name everything that a sample's words read.
+
+### Decision 1: the lattice-exact capture
+
+- The snapshot gives each instance's position in the camera's frame in doubles, before the builder subtracts the render origin (a new field of `RenderInstance`, 24 bytes). A position in doubles of a still instance is the same in every build.
+- The light volume owns the anchor. It takes the 1 m lattice point nearest the eye on the first frame, and again when the eye leaves the box of 16 m around the anchor along any axis or when the camera's frame changes. A new anchor empties the cache.
+- A job's rows hold the position relative to the anchor, rounded once to floats. The capture scales a corner to sub-voxels by 4 / w, a power of two, so the scaling is exact. The grid enters only as an integer number of cells. Every column, cell, edge and plane test runs on these coordinates.
+- Precision: 16 m plus 9.5 m from the anchor is 408 sub-voxels of the finest level, where a float step is 1.9 µm. Today a place up to 15 m from the eye has a float step of 0.95 µm. The step is at most two times today's.
+- A sample whose finer cell lies outside the finer grid takes the weight 1 by an integer test. Today the share gives 0 there only up to the rounding of the camera's place at a snap.
+- A coarser level writes nothing into an inner cell. Today it writes there the plain sums of the instances at rest that its paint jobs reach. No pass reads them, because the face has no paint, and whether the job exists depends on the camera's distance (`FullCellShareReach`).
+
+This step changes the rounding of the capture once, so its stills differ from the head before it by a little. Its stills and a walk film are judged against `main` like any change of the light. Acceptance criterion 1's largest pixel difference of 0 applies to the cache against this step's head.
+
+### Decision 2: the hand-over band is captured in each frame
+
+A band cell's paint is weighed by the share of the finer cell that holds each sample, and the share follows the camera's place, not the snap. Two ways to keep the cache free of the camera were weighed:
+
+| Way | Exact against a full capture | Cost |
+|---|---|---|
+| Capture the at-rest triangles of the band cells in each frame, with the full capture's code and a cell mask (chosen) | Yes. The same code computes the same words. | Measured: 0.049 ms on the deck, 0.045 ms in the cabin, about 0 in the crowd. |
+| Cache the band's sums per finer cell at weight 1, and weigh them in the start pass | No. The capture rounds each sample's weighed area, round(k × a), and a sum of rounded products differs from the rounded product of the sum. The rounding of every coarser face in the band would have to change, and #93's proof that a group's place stays in its cell rests on the rounding per sample. | 8 finer cells per band cell in the cache. |
+
+The band of a coarser level holds 296 cells when the finer grid lies on the coarser lattice (8³ − 6³) and 386 cells when it lies half a coarser cell off (9³ − 7³), of 4,096 or 5,832. By cluster boxes, 80 to 84% of the coarser levels' at-rest triangles reach the band, because one cluster of 64 triangles often spans a whole wall. So the time follows the band's columns, not its triangles, and a band job must walk only those columns:
+
+- It cuts the triangle's columns to the band's outer box across its axis.
+- When the triangle's range along its axis lies inside the inner box, it skips the hole of columns whose cells all lie in the inner box.
+
+With a mask per cell alone, the deck's band took 0.334 ms of its 0.382 ms capture. A few large triangles of the floor and the walls cross whole grids, and one workgroup walks all of their columns in turn. With the cut and the hole, it took 0.049 ms. The hole's walk must not slow the other jobs: when every column of the crowd went through it, the movers' capture grew by 0.06 ms. So only band jobs take it.
+
+The band jobs take the full capture's flags for each instance and level, so a band cell gets the same words as in a full capture.
+
+### Decision 3: the frame starts from the cache by a copy
+
+The start pass replaces today's clear. It clears the frame's sums as today, then copies each owned cell whose occupancy bit is set from its slot. Band and inner cells stay at 0.
+
+The other way is to leave the frame's sums empty of surfaces at rest and let each reader read the cache as well. It is rejected:
+
+- The restriction adds into the coarser cells in place, and the outgoing pass overwrites `source`. Both would have to write a third place.
+- The bins share their memory with `sweepPrep` and the field, which the frame overwrites.
+- Seven passes and their C# references would change. The copy changes none.
+
+Bytes per frame: the clear writes 20.2 MB as today. A copy of every slot would read 16.2 MB and write it again. Measured on aleph in all three scenes:
+
+- The clear of 20.2 MB takes 0.036 ms.
+- A second clear takes 0.025 ms more.
+- A copy of 13.48 MB inside the buffer takes 0.064 ms more, about 4.7 µs per MB.
+
+So a copy of all slots would add about 0.077 ms. The occupancy bit limits the copy to the slots with surfaces at rest. The faces with paint of the timing scripts give an estimate of about 25% of the cells in the cabin and the deck and about 2% in the crowd. That is about 0.02 ms and 0.002 ms. The build measures the occupied share.
+
+### Decision 4: the causes of change, in one place
+
+At the start of each frame, `LightVolumePass` updates the cache in one method. It marks dirty slots from these causes:
+
+1. **Cells that the cache does not hold.** Each level's grid box less its held box: the entered slab after a grid step, two or three slabs after a diagonal step, and every cell after a camera jump of more than a grid.
+2. **A new anchor, a change of the camera's frame or the first frame.** The held boxes and the ledger empty, so every cell is dirty.
+3. **An instance at rest that is new to the ledger** (spawn, shown again, stopped moving, entered the volume's reach): its new box.
+4. **A ledger entry that the snapshot no longer has at rest** (removal, hidden, made glass, started moving): its old box.
+5. **A ledger entry whose key matches but whose inputs differ** (mesh, material, flags, scale, pose, light): its old box and its new box.
+
+The ledger compares floats bit for bit, and an instance at rest has the same rows in every frame because its pose equals its previous pose exactly (#107).
+
+A build without motion data (a camera cut, a change of frame, the first frame of an object) counts every rigid mover as at rest for one build (#93). The ledger takes such an instance in for one frame and drops it in the next. Both updates are exact, so the only cost is two small cache updates.
+
+Then the cache update clears the dirty slots and captures into them every instance at rest whose clusters reach their cells, masked to the dirty slots, as a weight-1 capture. A cleared slot loses the sums of every instance in it, so the update captures them all again. Subtraction would not do: a mask bit is an OR and cannot be taken back. A cache update runs as its own dispatch before the start pass, and a frame without dirty slots records no dispatch.
+
+### Determinism
+
+- **The order of the writes changes no word.** Each word is a sum of integer adds modulo 2³² or an OR of bits, and both are commutative and associative. The workgroup's slots in shared memory add integers too, so the path of a sample through a slot or straight to the volume changes no sum.
+- **A sample's words depend on fixed inputs.** After decision 1 they depend on the triangle's corners relative to the anchor, the material, the job's flags and the level, and in a band cell also on the share. In an owned cell, the frame's words are the cache's words plus the movers' words. The cache's words are the weight-1 capture of the instances at rest, and a full capture writes the same words there. In an owned cell, every sample has weight 1 and keeps its bins. It also belongs to a job that exists, because the cuts of `InsideGrid` and `FullCellShareReach` leave out only instances whose samples all lie in band or inner cells.
+- **A frame with a dirty box gives a full capture's words.** A dirty slot's words are the sum over the instances at rest in the snapshot, captured fresh. A slot that is not dirty holds instances whose inputs did not change, so its sum did not change. The ledger catches every change of input, because the key and the inputs hold everything that a sample reads.
+- **Band and inner cells** get the same code and inputs as in a full capture: the band jobs, the movers' jobs, and nothing in inner cells.
+
+### The tests, red first
+
+The build starts from these behavior tests. Each compares words bit for bit, on one machine.
+
+1. `AStillSurfaceGivesTheSameCaptureWordsWhereverTheCameraStandsInOneGridPlacement`. Red today, as the research test found.
+2. `AStillSurfaceGivesTheSameWordsInALatticeCellAfterTheGridStepsAwayAndBack`.
+3. `ACoarserLevelWritesNothingIntoACellInsideTheFinerGridsInnerCells`.
+4. `TheCachedCaptureEqualsAFullCaptureOnEveryFrameOfARandomCameraPath`: a seeded path with steps of every level, diagonal steps, crossings of a snap back and forth and a jump. Each frame renders twice, with the cache and with a full capture, and compares the faces' words, the place words, the bins and the planes.
+5. `TheCachedCaptureEqualsAFullCaptureUnderRandomChangesOfInstancesAtRest`: on the same kind of path, seeded spawns, removals, hides, changes of mesh, material, scale and pose, and starts and stops of motion.
+6. `AGridStepCapturesOnlyTheEnteredSlab`: the dirty slots of a step are exactly the slab, and a still camera over a still scene records no cache update.
+7. `AnInstanceThatStartsMovingLeavesNoSumsInTheCache`: the cache equals the cache of the same scene without that instance, and the frame equals a full capture.
+8. `AnInstanceThatStopsMovingEntersTheCacheOnce`: its boxes are dirty in that frame and in no later one.
+9. `TheBandFollowsTheShareWhileTheCameraWalksBetweenSteps`: walks of a few centimeters with no step change no slot, and each frame equals a full capture.
+10. `ANewAnchorOrFrameEmptiesTheCache`, and `TheFirstFrameFillsTheWholeCache`.
+11. `TheCacheHoldsNoWordOfAMover`.
+
+The invariant check is `LightVolumePass.AssertRestCacheInvariants`, run on demand from a test or from a debug switch (`VulkanRenderer.AssertRestCacheInvariants`, as for contact occlusion). It captures the snapshot's instances at rest afresh into a scratch cache and compares the slots word for word. The invariants:
+
+1. Each held slot holds the weight-1 capture of the instances at rest of the last update.
+2. The ledger holds exactly those instances with their inputs.
+3. Each level's held box is the grid's box of the last frame.
+4. A slot's occupancy bit is set exactly when one of its words is not 0.
+5. The anchor is a point of the 1 m lattice, within 16 m of the last update's eye, in that update's camera frame.
+
+### Cost
+
+Measured on aleph (RX 9060 XT, RADV) on 2026-12-08, at 1920 × 1080 with the headless render scale of 2/3, with the step timings on. Each scene ran a warm-up and 3 interleaved rounds of every variant, and a second batch repeated the full capture and the movers. Each run's median over 120 frames is given in ms, and the rounds of one variant lie within 0.01 ms of each other, except the slab rows. The scripts are `temporal-upscale-timing.json` (the deck), `ter-kh4g-cabin-timing.json` (the cabin) and `ter-kh4g-crowd-timing.json` (the crowd). The research tree's switches skipped jobs by group or masked them to the band or to a slab of cells. They did not change the clear, which the table gives apart.
+
+| Variant | Deck | Cabin | Crowd |
+|---|---:|---:|---:|
+| Clear of the sums (20.2 MB), today | 0.036 | 0.036 | 0.036 |
+| Full capture, today | 0.382 | 0.515 | 0.505 |
+| Movers only | 0.002 | 0.021 | 0.505 |
+| At rest only | 0.382 | 0.509 | 0.150 |
+| Movers and the band's at-rest columns | 0.051 | 0.066 | 0.502 (first tree) |
+| The same and a slab on all three levels at once | 0.057 to 0.071 | 0.070 to 0.079 | 0.502 to 0.505 |
+
+**The at-rest share.** The capture without the surfaces at rest keeps 0.5% of its time on the deck and 4% in the cabin. In the crowd, the movers alone take the whole time, so the share is 0. The crowd's one still instance is a floor of 12 large triangles, whose columns one workgroup walks in turn in 0.150 ms beside the movers' workgroups.
+
+| Scene | Triangles at rest per level (0.25, 0.5, 1 m) | Movers' triangles per level | Jobs at rest, of movers |
+|---|---|---|---|
+| Deck | 3,314, 4,182, 5,214 | 0, 0, 0 (1 mover, no job) | 127, 0 |
+| Cabin | 6,743, 8,660, 10,798 | 11,836 on each level (4 movers) | 266, 12 |
+| Crowd | 0, 0, 12 | 0, 237,600, 1,821,600 (rigged people) | 1, 52 |
+
+**Estimated capture with the cache**, in a frame without a grid step: the clear, the copy of the occupied slots (about 0.02 ms), and the movers with the band.
+
+| Scene | Today: clear and capture | With the cache | Change |
+|---|---:|---:|---:|
+| Deck | 0.418 | about 0.11 | −0.31 |
+| Cabin | 0.551 | about 0.12 | −0.43 |
+| Crowd | 0.541 | about 0.54 | about +0.002 |
+
+A frame with a grid step adds its slab: at most 0.02 ms on the deck and 0.013 ms in the cabin, measured with a slab on all three levels at once. A step moves only one level per axis, because the levels' snaps lie at different places (odd multiples of 0.125, 0.25 and 0.5 m). A change of an instance at rest costs a slab's order of time for its boxes. A new anchor or a change of frame costs one full capture into the cache, about today's time, in that frame.
+
+Acceptance criterion 1 asks that the capture's time fall by the at-rest share. With the band and the copy, the expected fall is about 0.31 ms on the deck and 0.43 ms in the cabin, 74% and 78% of the clear and the capture together.
+
+**Memory:** 16,155,648 bytes for the cache and 3.5 KB for the occupancy and dirty bits. The volume's buffer stays as it is.
+
+### Prior art, and how its situation differs
+
+- **Clipmaps with toroidal addressing** (Tanner, Migdal and Jones, "The Clipmap", 1998, and the geometry clipmaps of Losasso and Hoppe, 2004). A window of a large texture or terrain moves with the viewer, its texels wrap in memory, and a move loads only the strip that enters. The data is a function of the texel, so the wrap is exact. The rest cache uses the same addressing: its slot is a function of the lattice cell, and decision 1 makes the slot's words a function of the cell too.
+- **Godot's SDFGI cascades.** Nested grids around the camera scroll by whole cells and voxelize only the entered slab. They hold static geometry only, dynamic objects get no bounce from them, and approximation is accepted. Ours captures movers in every frame and must be exact, so it needs the lattice-exact capture and the ledger. Godot needs neither.
+- **Unreal's Lumen surface cache.** It keeps captures of surface cards across frames and updates a budget of them per frame, so a change can lag. Ours updates every dirty cell in the frame of the change, with no lag, because the scenes hold tens of thousands of triangles at rest, not millions.
+
+The constant cost against the gain at our sizes: the cache adds the band capture, the copy of occupied slots and a CPU pass over a few hundred instances. These are measured or estimated above at 0.06 to 0.09 ms, against the at-rest work that they replace.
+
+### Build plan
+
+1. **The lattice-exact capture.** The position in doubles in the snapshot, the anchor, coordinates from the anchor, the exact weight 1 outside the finer grid, and no writes into inner cells. Tests 1 to 3. Stills against `main`, a walk film and the capture's A/B. This step stands alone and merges first.
+2. **The rest cache for grid steps.** The buffer, the slots, the held boxes, the cache update for entered cells, the first frame and the anchor, the start pass with the occupancy bits, and the band jobs. All instances at rest are treated as fixed. Tests 4, 6, 9 and 10, on scenes without changes.
+3. **The ledger.** The diff, the dirty boxes and the causes 3 to 5. Tests 5, 7, 8 and 11.
+4. **The invariant check** and its debug switch.
+5. **`ARCHITECTURE.md`**, the A/B on aleph against step 1's head, the stills (largest pixel difference 0 against step 1's head), a walk film, then coverage and mutation testing.
