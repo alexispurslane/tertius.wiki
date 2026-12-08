@@ -1032,7 +1032,7 @@ No walk film was made: the cache's frames equal the full capture's in every word
 
 ### The band jobs' large clusters (#162)
 
-Step 2 left the deck's band jobs at 0.16 ms of the 0.224 ms capture step. Issue [#162](https://github.com/alexispurslane/tertius/issues/162) asked for the research tree's 0.049 ms. That tree's switches were never committed, so the issue measured the band first. A research build (branch `research-162-stats`) recorded, for each workgroup of the frame's capture in frame 60, the columns that it walked and its start and end on the GPU's 100 MHz clock. Its terms:
+Step 2 left the deck's band jobs at 0.16 ms of the 0.224 ms capture step. Issue [#162](https://github.com/alexispurslane/tertius/issues/162) asked for the research tree's 0.049 ms. That tree's switches were never committed, so the issue measured the band first. A research build (branch `research-162-stats`) recorded, for each workgroup of the frame's capture in frame 60, the columns that it walked and its start and end on the GPU's 100 MHz clock. It drew the scenes with `--gray-box`, without the Blue Danube art of the deck and the cabin. Its terms:
 
 - Columns walked: the (triangle, column) pairs that a workgroup steps through, 64 at a time.
 - Hole columns: columns of a triangle whose range along its axis lies inside the inner box, in a cell of the inner box. The frame's capture writes nothing there.
@@ -1050,7 +1050,7 @@ The counters slow the walk, so these spans run above the uninstrumented time. On
 
 **Decision: spread a cluster's columns over workgroups.** A walk of only the band's columns removes at most the hole, 17% of the longest workgroup. A spread over S workgroups divides that workgroup's walk by S, and it changes no word: each column of each triangle still runs once, the sums are integers and the masks are ORs. So a job gives each cluster one workgroup per 64 columns of the largest face of the cluster's placed box inside the job's box, at least 1 and at most 32. Each of a cluster's workgroups prepares the cluster's 64 triangles, and the part-th takes the blocks of 64 columns part, part + S, and so on. The count rides in the job record's spare word, so the rest cache's model, its buffers and every capture word stay as they were. The rule covers every job, not only band jobs, because the movers' small clusters take 1 and the rest capture's refill gains too. A deformed copy has no cluster boxes and takes 1.
 
-Four settings, timed in the research build with its counters, picked the rule's numbers. Capture step in ms:
+Four settings, timed in the research build with its counters and with `--gray-box`, picked the rule's numbers. Capture step in ms:
 
 | Columns per workgroup, cap | Deck | Cabin | Crowd |
 |---|---:|---:|---:|
@@ -1062,12 +1062,12 @@ Four settings, timed in the research build with its counters, picked the rule's 
 
 **The crowd.** The first build cost the crowd 0.9 µs: every workgroup divided its number by the job's count before its prepare, and the crowd's 8,685 mover workgroups each paid that latency. A branch on the count, uniform over the workgroup, skips the divisions where the count is 1.
 
-**Results** on aleph (RX 9060 XT, RADV), `tools/ab-timing`, 2/3 render scale, against `main` at a73ddfb3a in its own checkout, the branch at 16e765604 for the deck and the cabin, and at 80b539155, the same code, for the crowd:
+**Results** on aleph (RX 9060 XT, RADV), `tools/ab-timing`, 2/3 render scale, against `main` at a73ddfb3a in its own checkout, the branch at 53b60e17a, with the deck and the cabin drawn with their Blue Danube art as in #161's runs:
 
 | Scene | Rounds | Main (ms) | With the spread (ms) | Change | Frame span without the capture pass |
 |---|---:|---:|---:|---:|---|
-| Deck | 5 | 0.2815 | 0.0825 | -71% | -0.188 ms, every run |
-| Cabin | 5 | 0.1017 | 0.0762 | -25% | -0.033 ms, every run |
-| Crowd | 7 | 0.2176 | 0.2181 | +0.2%, the runs overlap | +0.021 ms, within the noise |
+| Deck | 5 | 0.225 | 0.099 | -56% | -0.137 ms, every run |
+| Cabin | 5 | 0.145 | 0.137 | -5% | +0.013 ms, the runs overlap |
+| Crowd | 7 | 0.218 | 0.218 | 0% | -0.011 ms, the runs overlap |
 
-In #161's runs the same main took 0.224 ms on the deck and 0.144 ms in the cabin, so only the pairs within one table compare. On the deck the step is now the clears (0.038 ms), the start pass (0.019 ms) and about 0.025 ms of band jobs, below the research tree's 0.049 ms for the band. The stills of the deck, cabin and crowd, 120 film frames each, equal main's in every pixel (360 pairs, largest pixel difference 0).
+Main's times equal #161's 0.224 and 0.144 ms because both runs drew the same scenes. An earlier run of this issue passed `--gray-box`: there main took 0.2815 ms on the deck and 0.1017 ms in the cabin, against 0.0825 and 0.0762 ms with the spread, and the frame span fell by 0.188 and 0.033 ms in every run. On the deck the clears take 0.038 ms and the start pass 0.019 ms of the 0.099 ms. The stills of the deck, cabin and crowd, 120 film frames each, equal main's in every pixel, both with the art and with `--gray-box` (360 pairs each, largest pixel difference 0).
