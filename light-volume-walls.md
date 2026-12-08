@@ -968,3 +968,32 @@ The constant cost against the gain at our sizes: the cache adds the band capture
 3. **The ledger.** The diff, the dirty boxes and the causes 3 to 5. Tests 5, 7, 8 and 11.
 4. **The invariant check** and its debug switch.
 5. **`ARCHITECTURE.md`**, the A/B on aleph against step 1's head, the stills (largest pixel difference 0 against step 1's head), a walk film, then coverage and mutation testing.
+
+### Step 2's results (PR "Closes #151")
+
+The rest cache, the ledger, the band jobs, the start pass and the invariant check merged as one step. `ARCHITECTURE.md` describes the result. This section gives the measurements and the choices that the build settled inside the design.
+
+- **Equality.** `LightVolumeRestCacheTests` renders seeded camera paths and seeded changes of surfaces at rest with the cache and without it, and every word of the capture is equal on every frame. With the debug switch `CheckRestCache`, each frame also fills a scratch buffer with a fresh rest capture of every slot, and `AssertRestCacheInvariants` finds it equal to the cache word for word. A still camera over a still scene updates no slot after the first frame.
+- **Stills.** The deck, cabin, cockpit, crowd and deep yard, 4 frames each at `main`'s settled exposure, equal step 1's head (`main` at 03749dc16) in every pixel.
+- **Time** on aleph (RX 9060 XT, RADV), `tools/ab-timing`, a warm-up and 5 interleaved rounds at 1920 × 1080 and render scale 2/3, `main` at 03749dc16 against the cache. Medians of the capture step in ms:
+
+| Scene | Main | With the cache | Change | Estimate above, of its baseline | Frame span |
+|---|---:|---:|---:|---:|---|
+| Deck | 0.427 | 0.224 | −48% | about 0.11 of 0.418 | −0.187 ms, every run |
+| Cabin | 0.547 | 0.144 | −74% | about 0.12 of 0.551 | −0.406 ms, every run |
+| Crowd | 0.243 | 0.218 | −10% | about 0.54 of 0.541 | within the noise |
+
+- **The shortfall against the at-rest share.** Acceptance criterion 2 asks for a fall by the at-rest share: 99.5% on the deck and 96% in the cabin. The band jobs follow the camera by decision 2, so they stay in every frame. On the deck they take 0.16 ms of the 0.224 ms: a few hull and terrain triangles cross a whole coarser grid, and one workgroup walks their columns in turn. The research tree's band took 0.049 ms with the cut to the band's box and the hole. The build has the cut and skips the triangles and clusters wholly inside the inner cells. A skip of the hole per column cost more than it saved, so the build does not have it. The clears take 0.038 ms and the start pass 0.019 ms.
+
+Choices settled inside the design:
+
+| Choice | Design above | Build | Reason |
+|---|---|---|---|
+| The cells that the cache gives | Owned cells: no part of the finer grid lies in the cell | Every cell of the finest grid, and a coarser cell whose closed box does not touch the finer grid's closed box | On the high side a cell that touches the finer grid at a face is needed: a slanted triangle's bin range that ends exactly on the face leaves its sample to the restriction (`ACornerOnTheFinerGridsHighFaceLeavesItsBinToTheRestriction`). On the low side the layer is one more than needed, and one rule covers both sides. |
+| The ledger's key | Entity, generation and part, with the inputs | The inputs alone, counted: mesh, material, flags, light, rows from the anchor, scale and radius, with the floats as their bits | Two equal surfaces in one place write the same words, so the count tells when one of them leaves (`OneOfTwoEqualSurfacesAtRestInOnePlaceLeavesTheCache`). The key needs no entity. |
+| The radius of a surface's box | The instance's bounding radius | The larger of the bounding radius and the mesh's extent (`SceneBatcher.MeshExtent`) | A game can set a bounding radius smaller than the mesh, and the ledger then missed cells (`ABoundingRadiusSmallerThanTheMeshStillMarksEveryCellOfTheMesh`). |
+| A slot's layout | 1,152 bytes: the at-rest place words only | 1,440 bytes, the volume's full layout of a cell | The start pass copies words one to one, and the capture's code writes a slot as it writes a cell. The buffer is 20,251,756 bytes (19.3 MiB) with the occupancy and dirty bits. |
+| The start and clear passes | Not settled | One workgroup per cell, whose invocations copy consecutive words | With one invocation per cell, neighbouring invocations read 1,440 bytes apart. |
+| The cache update | A dispatch masked to the dirty slots | A clear of the dirty slots, then the rest capture with its jobs culled to the box of the dirty cells | The design's update. A barrier separates every dispatch that writes the cache, because the validation layers do not see hazards through device addresses. |
+
+No walk film was made: the cache's frames equal the full capture's in every word, so a walk shows the same pixels as step 1's head.
