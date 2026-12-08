@@ -690,7 +690,7 @@ Rejected: a read that no corner sees takes the light of the blocking plane's cel
 
 The stills of the narrowed form match the pure model's: the seat back's patch is half lit, and no leak shows in the cabin, the cockpit or the deck. In a hand-over band, a coarser level's own part still reads by its own planes and stand-off, as it did before the hand-down.
 
-**What the rule does not fix: field mixing.** A coarse cell that holds a closed box's wall mixes the light of the wall's two sides. A line can reach that cell's center legally, and the cell's light then holds some of the box's inner light. After the rule, all the remaining excess of the closed-box-on-a-floor test was field mixing: with the coarser corners whose cell holds planes left out, the red under the box was gone. The tests pin it, and its fix is a separate decision.
+**What the rule does not fix: field mixing.** A coarse cell that holds a closed box's wall mixes the light of the wall's two sides. A line can reach that cell's center legally, and the cell's light then holds some of the box's inner light. After the rule, all the remaining excess of the closed-box-on-a-floor test was field mixing: with the coarser corners whose cell holds planes left out, the red under the box was gone. The tests pinned it. #158 found that the cause was another one: dropped planes ("Dropped planes (#158)" below).
 
 ### The cell's field point (decided 2026-12-08, #157)
 
@@ -740,6 +740,38 @@ A per-pixel map that copies the read's hand-down gives the share of pixels that 
 8. The reader on it, in `volumeSampleLobes`: `segVisDirect`, the gate and the start and corner occupancies go.
 9. The edge by rays on it. Then remove both sets of marks and update `ARCHITECTURE.md`.
 10. Stills of the cabin, the cockpit and one open scene against `main`, and an A/B on aleph against the 8.6 ms budget. Then the hardening.
+
+## Dropped planes (#158, decided 2026-12-08)
+
+**The diagnosis.** The excess of the closed-box-on-a-floor test was not field mixing. A cell keeps the planes of its 6 bins of largest area and drops the rest, and a corner cell of a thin-walled box on a floor holds 8 bins: both faces of the floor and both faces of each of three walls. Such a cell drops the two faces of one wall. Two lines then crossed the wall that the cell dropped:
+
+- A tap of the 0.5 m grid joined cell (5, 5, 5) inside the box to cell (5, 5, 6) outside it. Its line met no plane of its own level, so it passed whole and carried red of 0.64 to 2.3 in each direction.
+- In the 1 m grid, the +z face of a cell held both the box's emitter and the near wall's outer face. The face's place is the mean of its surfaces, so it lay inside the box, and the face's visibility line from there to the outside crossed the wall's inner face, which its cell had dropped.
+
+The finer grids hold that wall. The 0.25 m cells near the corner hold fewer bins, and they keep it.
+
+**The decision.** A line of the volume's own passes (a tap, or a face's visibility line) of the 0.5 m or 1 m grid also meets the finer grids' planes inside their boxes, by the occlusion rule of #146 ("THE LINES' OCCLUDERS" in `volume.glsl`). It meets them only over the part of the line in the cells that dropped bins. The reduce pass flags such a cell in a free bit of its first plane word, and the walk of the line's own level gives the span of the line over the flagged cells. Elsewhere a cell keeps a plane of every bin that it holds. A tap that only the finer planes close carries no cover light: that light is lost, not leaked.
+
+**The issue's two directions did not reach the cause.** Light per plane needs a light record per bin: about 3 times the face records, about +35 MB (+96 %) of the volume's memory, and it leaves the tap's leak open. A corner's weight by the side of its planes changed nothing, because the corner that read the red held only the floor's planes.
+
+**The measures** (aleph, RX 9060 XT, 1920 × 1080 at 2/3 render scale, a warm-up and 5 interleaved rounds; main at `a73ddfb3a`, the fix at `e8faa680c`):
+
+| Closed box on a floor, largest red under it | main | fix |
+|---|---:|---:|
+| Floor 0.5 cells under the box, cells 0.25 / 0.5 / 1 m | 0.01183 / 0.01183 / 0.0006895 | 0.0006895 at each |
+| Floor 1.6 cells under the box, every cell size | 0.0007526 | 0.0007526 |
+
+| GPU frame span against main, ms | whole line | span over the flagged cells |
+|---|---:|---:|
+| Cabin | +0.252 | +0.052 (in the noise) |
+| Deck | +0.105 | +0.038 (in the noise) |
+| Crowd | +0.026 | +0.015 (in the noise) |
+
+On the cabin, face visibility costs 0.174 → 0.243 ms and tap visibility 0.132 → 0.151 ms. The flag alone, which walked the finer planes over the whole line when any of its cells dropped bins, left the cabin at +0.177 ms. An earlier form also let the reader's lines walk past 24 cells, which changed main's reader light and cost the leaving light pass 0.02 ms; the reader's lines keep main's limit.
+
+Stills at the scenes' own settled exposures (deck −3.138 stops, cabin −0.049, cockpit 3.766) against main: the deck is the same to the bit, the cabin differs by at most 17 of 255 at 1 pixel (31 pixels over 8), and the cockpit's largest differences are sparse specks of the sky through the window.
+
+**Not changed.** The bounce gather (`volume_bounce.comp`) still reads by its own level's lines.
 
 ## Rest cache of the capture (#151)
 
