@@ -662,6 +662,36 @@ A plane packs into 64 bits: the normal as 2 × 12 octahedral bits, the offset as
 - **The reader's corner cells.** Their centers lie up to half a cell from the point. At a crease the reader closes the corners behind the other wall and draws a thin dark line, and the exact reader draws the same line.
 - **The reader's start offset.** A fitted plane can lie a few centimeters off a curved surface, so the start stays 0.25 cell off the surface.
 
+### The hand-down and the lines' occluders (decided 2026-12-08)
+
+The reader of #129 drew a black patch on the timing cabin's seat back, a few centimeters behind the seated person's helmet. There every line from the start to a corner of the 0.25 m grid crosses the person's planes, so the 0.25 m grid sees no corner, and the regularized read is 0.
+
+**The hand-down.** The levels read a place from the finest out, as before. A level reads the share `readShare` of the weight that the finer levels left. It keeps the part of that weight that its corners see, `seen = min(1, wVis / (0.25 × wFront))`, and hands the rest to the next coarser level. The coarser level's corners lie farther out, so some of their lines pass around a small occluder. A share that no level sees stays dark past the last level. It never takes the environment's light, because that would open a closed room (#100). The read and the miss's transmission follow the same rule.
+
+Rejected: a read that no corner sees takes the light of the blocking plane's cell. That light lies on the occluder's far side, so behind a wall it leaks.
+
+**The lines' occluders.** The first hand-down leaked a closed box's red onto the floor under it, at up to 11 times the pinned residual. A coarser level's lines started a quarter of its own cell off the surface, so under a box 12.5 cm above the floor the 1 m grid's start lay inside the box. A coarser cell could also drop the box's planes past its sixth. Both faults break one rule: a coarser level must never see through a wall that a finer grid's planes hold. The decision was one model for the lines of every level:
+
+1. Each point of a line meets the planes of the finest grid whose box holds it. The grids nest, so a line is one walk that switches to the next coarser grid where it leaves a finer grid's box.
+2. A line starts at the stand-off of the finest grid that holds the place: `p + (0.25 × that grid's cell + inset) · n`.
+3. A level supplies only its cell centers' light, its share and its seen weight.
+
+**Narrowed to the handed-down weight.** The pure model misbehaved in time. On the timing cabin it raised the leaving-light pass ("ray plan") from 0.973 ms (the hand-down on each level's own lines) to 1.511 ms. So the rule now applies only to the weight that a finer level handed down:
+
+- A level reads its own part of the weight, what the finer levels left by their shares, by its own lines from its own stand-off, as before the hand-down.
+- It reads the handed-down part by the model above, and only while some weight is handed down.
+- The bounce-1 gather reads by each level's own lines.
+- The #137 corner bits of a level that reads handed-down weight come from the handed-down lines, and the miss blends both parts from them.
+
+| Leaving-light pass, ms (aleph, RX 9060 XT, 1920 × 1080 at 2/3 scale) | main | before the hand-down | pure model | narrowed |
+|---|---:|---:|---:|---:|
+| Timing cabin | 0.268 | 0.918 | 1.511 | 1.198 |
+| Timing deck | 0.221 | 0.450 | 0.657 | 0.515 |
+
+The stills of the narrowed form match the pure model's: the seat back's patch is half lit, and no leak shows in the cabin, the cockpit or the deck. In a hand-over band, a coarser level's own part still reads by its own planes and stand-off, as it did before the hand-down.
+
+**What the rule does not fix: field mixing.** A coarse cell that holds a closed box's wall mixes the light of the wall's two sides. A line can reach that cell's center legally, and the cell's light then holds some of the box's inner light. After the rule, all the remaining excess of the closed-box-on-a-floor test was field mixing: with the coarser corners whose cell holds planes left out, the red under the box was gone. The tests pin it, and its fix is a separate decision.
+
 ### Build plan
 
 1. The layout: the bins, the packed planes and their C# copy in `LightVolumePass`, with a C# reference fit of the planes from triangles for the tests.
