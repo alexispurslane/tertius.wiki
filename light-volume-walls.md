@@ -769,7 +769,7 @@ The finer grids hold that wall. The 0.25 m cells near the corner hold fewer bins
 
 On the cabin, face visibility costs 0.174 → 0.243 ms and tap visibility 0.132 → 0.151 ms. The flag alone, which walked the finer planes over the whole line when any of its cells dropped bins, left the cabin at +0.177 ms. An earlier form also let the reader's lines walk past 24 cells, which changed main's reader light and cost the leaving light pass 0.02 ms; the reader's lines keep main's limit.
 
-Stills at the scenes' own settled exposures (deck −3.138 stops, cabin −0.049, cockpit 3.766) against main: the deck is the same to the bit, the cabin differs by at most 17 of 255 at 1 pixel (31 pixels over 8), and the cockpit's largest differences are sparse specks of the sky through the window.
+Stills at the scenes' own settled exposures (deck −3.138 stops, cabin −0.049, cockpit 3.766) against main: the deck is the same to the bit, the cabin differs by at most 17 of 255 at 1 pixel (31 pixels over 8), and the cockpit's largest change (90 of 255) is a darker face of a small bracket under the ceiling's light strip: lost light, not a leak.
 
 **Not changed.** The bounce gather (`volume_bounce.comp`) still reads by its own level's lines.
 
