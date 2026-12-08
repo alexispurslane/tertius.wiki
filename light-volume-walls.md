@@ -1062,12 +1062,12 @@ Four settings, timed in the research build with its counters, picked the rule's 
 
 **The crowd.** The first build cost the crowd 0.9 µs: every workgroup divided its number by the job's count before its prepare, and the crowd's 8,685 mover workgroups each paid that latency. A branch on the count, uniform over the workgroup, skips the divisions where the count is 1.
 
-**Results** on aleph (RX 9060 XT, RADV), `tools/ab-timing`, 2/3 render scale, against `main` at a73ddfb3a in its own checkout, the branch at 2fe701d2f for the deck and the cabin and with the uniform branch for the crowd:
+**Results** on aleph (RX 9060 XT, RADV), `tools/ab-timing`, 2/3 render scale, against `main` at a73ddfb3a in its own checkout, the branch at 16e765604 for the deck and the cabin, and at 80b539155, the same code, for the crowd:
 
 | Scene | Rounds | Main (ms) | With the spread (ms) | Change | Frame span without the capture pass |
 |---|---:|---:|---:|---:|---|
-| Deck | 5 | 0.282 | 0.082 | -71% | -0.196 ms, every run |
-| Cabin | 5 | 0.102 | 0.076 | -25% | -0.014 ms, within the noise |
+| Deck | 5 | 0.2815 | 0.0825 | -71% | -0.188 ms, every run |
+| Cabin | 5 | 0.1017 | 0.0762 | -25% | -0.033 ms, every run |
 | Crowd | 7 | 0.2176 | 0.2181 | +0.2%, the runs overlap | +0.021 ms, within the noise |
 
 In #161's runs the same main took 0.224 ms on the deck and 0.144 ms in the cabin, so only the pairs within one table compare. On the deck the step is now the clears (0.038 ms), the start pass (0.019 ms) and about 0.025 ms of band jobs, below the research tree's 0.049 ms for the band. The stills of the deck, cabin and crowd, 120 film frames each, equal main's in every pixel (360 pairs, largest pixel difference 0).
