@@ -751,7 +751,8 @@ This section is the design of [#151](https://github.com/alexispurslane/tertius/i
 
 - A **full capture** is today's capture: the frame clears the sums, and one dispatch takes every job of the frame.
 - **Equal** means that every word that the capture writes is the same as a full capture's word on the same machine: the faces' records (`areaNormal`, `color`, `source`), their place words (`surfacePlaces`) and the bins. The restriction and every later pass then read the same words, so they write the same words.
-- The **anchor** is a point of the 1 m lattice of the camera's frame. The capture computes every coordinate from it (below).
+- The **physics home** is the numeric frame near the camera that the snapshot builder places everything in: the camera's nearest numeric frame, or its semantic frame when it has none. It has the axes of the camera's frame.
+- The **anchor** is a point that the light volume holds in the coordinates of the camera's physics home. Every level's lattice runs through it, and the capture computes every coordinate from it (below).
 - A **lattice cell** is a cell of a level's lattice, named by its integer place from the anchor.
 - A **weight-1 capture** of a cell is what the capture adds to the cell when no finer grid exists: every sample counts at its full area, and no bin is left to the restriction.
 
@@ -803,20 +804,36 @@ Who causes a change and where its result is stored:
   - the capture's flags (mirrored, cutout) and if the instance holds a light,
   - its rows relative to the anchor,
   - its box of cells per level.
-- **The held box** of each level and **the anchor**, with the camera's frame that the anchor belongs to.
+- **The held box** of each level and **the anchor**, with the physics home that the anchor belongs to and the home's count of origin shifts.
 
 Meshes, materials and textures never change after their upload, and a material's textures arrive in the same batch or an earlier one. The level of detail of #134 depends on the grid level and the instance's scale only. So the key and the inputs name everything that a sample's words read.
 
 ### Decision 1: the lattice-exact capture
 
-- The snapshot gives each instance's position in the camera's frame in doubles, before the builder subtracts the render origin (a new field of `RenderInstance`, 24 bytes). A position in doubles of a still instance is the same in every build.
-- The light volume owns the anchor. It takes the 1 m lattice point nearest the eye on the first frame, and again when the eye leaves the box of 16 m around the anchor along any axis or when the camera's frame changes. A new anchor empties the cache.
+- The snapshot gives each instance's position in the camera's physics home in doubles, before the builder subtracts the render origin (`RenderInstance.PositionInHome`, 24 bytes). A position in doubles of a still instance is the same in every build. The camera's semantic frame would not do: in the deep yard its origin lies a light year away, where a double steps by 2 m. The home lies near the camera, so the position is exact near the camera.
+- The snapshot names the home (`RenderSnapshot.Home`): its id, the render origin in it, the count of moves of its origin and the offset of the latest move. A recenter, a nest jump and a following frame's jump each move the origin, and the move takes its offset from every coordinate in the home.
+- The light volume owns the anchor. It takes the home's 1 m lattice point nearest the eye on the first frame, when the camera's home changes, and when the home's origin moved more than once between two frames. When the origin moved once, the anchor loses the move's offset too (decision of the orchestrator, 2026-12-08), so the lattice stays fixed to the home's contents across a recenter. When the eye leaves the box of 16 m around the anchor along an axis, the anchor steps by whole meters toward it, so the lattice stays where it was. A start-over, a carry and a step all change the rows relative to the anchor, so each one empties the cache. Only a change of home must empty it. A later ledger may keep the slots across a carry whose rows round the same.
 - A job's rows hold the position relative to the anchor, rounded once to floats. The capture scales a corner to sub-voxels by 4 / w, a power of two, so the scaling is exact. The grid enters only as an integer number of cells. Every column, cell, edge and plane test runs on these coordinates.
 - Precision: 16 m plus 9.5 m from the anchor is 408 sub-voxels of the finest level, where a float step is 1.9 µm. Today a place up to 15 m from the eye has a float step of 0.95 µm. The step is at most two times today's.
 - A sample whose finer cell lies outside the finer grid takes the weight 1 by an integer test. Today the share gives 0 there only up to the rounding of the camera's place at a snap.
 - A coarser level writes nothing into an inner cell. Today it writes there the plain sums of the instances at rest that its paint jobs reach. No pass reads them, because the face has no paint, and whether the job exists depends on the camera's distance (`FullCellShareReach`).
 
 This step changes the rounding of the capture once, so its stills differ from the head before it by a little. Its stills and a walk film are judged against `main` like any change of the light. Acceptance criterion 1's largest pixel difference of 0 applies to the cache against this step's head.
+
+### Step 1's results (PR "Part of #151")
+
+- **The tests.** `LightVolumeLatticeCaptureTests` holds tests 1 to 3 and two of the anchor's moves. Before the step, a still surface's words changed in 171 of 781 used bins of the 0.25 m grid, 22 of 618 of the 0.5 m grid and 95 of 479 of the 1 m grid for a camera move of 1 to 3 mm. After it, no word changes, also across a recenter of the home. Without the carry, the recenter changed every used bin.
+- **The lamp test.** The sub-cell lamp of `LightVolumeDesignPTests` had its edges exactly on column centers at half of its shifts. The exact corners count a center that an edge touches by the corner's exact value, so the lamp covered 6 columns where `main`'s rounding gave 4, and the spread of its light rose to 1.33 and 1.59 against the bound of 1.25. With `main`'s rounding put back, the branch gave `main`'s numbers exactly. `main`'s rounding changes with each grid step, so the cache cannot use it. The test now places the lamp a 32nd of a cell off the centers, and the spread is 1.01.
+- **Stills** at 1920 × 1080, render scale 2/3, a frozen world at `main`'s settled exposure, against `main` at e83ad3f84: the deck differs by at most 2 levels of 255, the cabin by 8 at 3 pixels, the cockpit by 11 at one pixel of a faint patch on a wall, and the crowd and the deep yard not at all.
+- **Time** on aleph (RX 9060 XT, RADV), `tools/ab-timing`, a warm-up and 5 interleaved rounds at 1920 × 1080 and render scale 2/3, `main` at e83ad3f84 against the step at d6d8c85b0. Medians in ms:
+
+| Scene | Capture, main | Capture, step 1 | Frame span, main | Frame span, step 1 |
+|---|---:|---:|---:|---:|
+| Deck | 0.414 | 0.428 | 7.235 | 7.273 |
+| Cabin | 0.540 | 0.547 | 8.066 | 8.112 |
+| Crowd | 0.242 | 0.243 | 7.050 | 7.061 |
+
+  The runs of the frame span overlap in each scene, so the spans differ within the noise.
 
 ### Decision 2: the hand-over band is captured in each frame
 
@@ -859,7 +876,7 @@ So a copy of all slots would add about 0.077 ms. The occupancy bit limits the co
 At the start of each frame, `LightVolumePass` updates the cache in one method. It marks dirty slots from these causes:
 
 1. **Cells that the cache does not hold.** Each level's grid box less its held box: the entered slab after a grid step, two or three slabs after a diagonal step, and every cell after a camera jump of more than a grid.
-2. **A new anchor, a change of the camera's frame or the first frame.** The held boxes and the ledger empty, so every cell is dirty.
+2. **A new or moved anchor, a change of the camera's home or the first frame.** The held boxes and the ledger empty, so every cell is dirty.
 3. **An instance at rest that is new to the ledger** (spawn, shown again, stopped moving, entered the volume's reach): its new box.
 4. **A ledger entry that the snapshot no longer has at rest** (removal, hidden, made glass, started moving): its old box.
 5. **A ledger entry whose key matches but whose inputs differ** (mesh, material, flags, scale, pose, light): its old box and its new box.
@@ -899,7 +916,7 @@ The invariant check is `LightVolumePass.AssertRestCacheInvariants`, run on deman
 2. The ledger holds exactly those instances with their inputs.
 3. Each level's held box is the grid's box of the last frame.
 4. A slot's occupancy bit is set exactly when one of its words is not 0.
-5. The anchor is a point of the 1 m lattice, within 16 m of the last update's eye, in that update's camera frame.
+5. The anchor lies within 16 m of the last update's eye along each axis, in that update's physics home.
 
 ### Cost
 
