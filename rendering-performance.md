@@ -70,7 +70,7 @@ Main at `48770f00d` on aleph, render scale 2/3, output 1920 × 1080, step stamps
 | `temporal-upscale-timing --gray-box` | 4.83 ms | 1.04 | 1.06 | 0.19 | 0.54 | 0.55 | 1.44 |
 | `ter-kh4g-rect-lamps-timing` | 4.63 ms | 0.98 | 1.35 | 0.06 | 0.30 | 0.54 | 1.40 |
 
-The reflections are the ray plan, the reflection rays, the trace's resolve, the reflection share and the specular accumulation. The shadows are the shadow maps and the local shadows. The direct light is the direct pass plus key and fill. Main's heaviest timed scene leaves 1.8 ms of the 8.6 ms free. The shares are not set yet.
+The reflections are the leaving light pass, the reflection rays, the trace's resolve, the reflection share and the specular accumulation. The shadows are the shadow maps and the local shadows. The direct light is the direct pass plus key and fill. Main's heaviest timed scene leaves 1.8 ms of the 8.6 ms free. The shares are not set yet.
 
 ## The techniques
 

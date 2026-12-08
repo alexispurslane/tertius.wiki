@@ -110,7 +110,7 @@ No valid take of the 18-draw window exists yet for a film, a switch or the long 
 flowchart LR
   subgraph Tracer["screen tracer"]
     REC[("light-age record:<br/>exact light, age")]
-    PLAN["ray plan:<br/>hit light, moved surface"]
+    PLAN["leaving light pass:<br/>hit light, moved surface"]
     RAYS["rays:<br/>light code, moved bit"]
     RES["resolve"]
   end
@@ -154,7 +154,7 @@ flowchart LR
 - The samples feed three stocks of each signal: S with L, F, and σr. The temporal dispatch writes all three in each draw.
 - For bounce light, the filter's feedback step writes S's light and σr a second time. It already wrote S's light on main.
 - Two stocks hold the evidence of a change, and neither is new. The light-age record holds the age of each pixel's exact light. The motion target holds each pixel's motion.
-- The rays carry what they saw to the sample. The ray plan marks each pixel whose surface moved. A ray takes the light code of its hit and the hit's moved mark. The resolve writes the youngest light code of the sample's rays and the sample's motion into the sample age.
+- The rays carry what they saw to the sample. The leaving light pass marks each pixel whose surface moved. A ray takes the light code of its hit and the hit's moved mark. The resolve writes the youngest light code of the sample's rays and the sample's motion into the sample age.
 - Two readers act on the sample age, and each writes its result into the length L or the box.
   - The temporal dispatch reads no light code. The per-pixel cut before the blend (`ter-wkvw`) went on 2026-11-13 ("No cut before the blend" below).
   - The spatial dispatch forms the evidence level of its block. Light evidence and region evidence cut L to at most `FullRateFrames`. Motion evidence narrows the box for this draw. The anti-lag shortens L by the clamp's move, as on main.
@@ -397,7 +397,7 @@ The reasons for two actions:
 
 - A light change is certain and has an age. So the block bounds the length of S, as decision X1 asks. The bound is `FullRateFrames`, the shortest length that keeps the block's shared ray (record of 2026-11-22). Each later draw of the evidence then blends its sample with the weight 1/9 or more.
 - Motion has no known size. A crowd that walks past a wall changes the wall's bounce light a little. A door that opens changes it a lot. The narrow box measures the size by the clamp's move.
-- A cut below `FullRateFrames` makes every pixel of the block trace its own rays, because the ray plan gives a pixel its own rays while L < `FullRateFrames`, 8. For light evidence that was the cost block of 2026-11-22: 7 draws of the cut and 4 of growth back to 8. So no evidence cuts below `FullRateFrames`. Motion lasts as long as the camera or the object moves. With a cut on motion, every block that sees a walk or a moving crowd keeps the full ray rate the whole time. On the deck's camera cuts, where every pixel traces its own rays, the mean frame span was 21.9 ms (ARCHITECTURE.md, "The screen tracer").
+- A cut below `FullRateFrames` makes every pixel of the block trace its own rays, because the leaving light pass gives a pixel its own rays while L < `FullRateFrames`, 8. For light evidence that was the cost block of 2026-11-22: 7 draws of the cut and 4 of growth back to 8. So no evidence cuts below `FullRateFrames`. Motion lasts as long as the camera or the object moves. With a cut on motion, every block that sees a walk or a moving crowd keeps the full ray rate the whole time. On the deck's camera cuts, where every pixel traces its own rays, the mean frame span was 21.9 ms (ARCHITECTURE.md, "The screen tracer").
 - So motion evidence narrows the box but does not cut. Open point 1 of section 19 asks the user to choose this for a moved object.
 - Light evidence stands above motion, so a block whose samples bring both keeps the wide box, and its L falls to at most `FullRateFrames`. While the cut was at `FastCap`, the reason was that a history at the fast window's length holds no lag for the box to find (below). With the cut at 8 (record of 2026-11-22), such a block's history holds up to 8 draws of a moving view under the wide box, and that reason no longer holds. No take has measured the case: the takes of `t0-5tyj` ran still switches, and the walk was not taken again. `tc-tc8c` measures a lamp switch during a walk. Its candidate is a block level of two facts, motion's narrow box beside the cap of light or region evidence, in place of the total order. `ALightCodeWithTheMotionBitKeepsTheWidenedBoxOfLightEvidence` pins the present order.
 
@@ -550,7 +550,7 @@ Five passes each add what only they know. No pass stores a new image. The region
    - `fastCap` = the pixel's `FastCap`.
    - `lag` = the clamp's move as a share of the box's mean.
    - `parameters.antiLagShare` = the anti-lag's share.
-   - `FullRateFrames` = 8, the length from which the ray plan lets a pixel share its block's ray, in `sample_age.glsl`.
+   - `FullRateFrames` = 8, the length from which the leaving light pass lets a pixel share its block's ray, in `sample_age.glsl`.
 
    The cut acts only inside `if (historyLength > fastCap)`, as the clamp does. It only ever shortens a history. Until 2026-11-22, light evidence set `historyLength = fastCap` (record of 2026-11-22, section 2.2).
 
@@ -565,8 +565,8 @@ The block is the spatial dispatch's workgroup, as decision X1 asks. The action c
 | Ray record `w` (RGBA16UI `w` of `blockRay` and `ownRay`) | 0: `RayTraced`. 1 to 14: the hit's light code, at most 16,383 (light age ≤ 16,382). 15: the hit's moved mark | `recordOf`, in the rays' passes | The resolve |
 | Ray record `w` under the light-age diagnostic | 0: `RayTraced`. 1 to 14: the diagnostic's field, an age code below `SeenField` = 0x2000 or `SeenField` plus a never-changed hit's frames seen, at most 0x1FFF (age ≤ 8,190). 15: the moved mark | `recordOf` | The resolve |
 | Sample age (R16UI, one per signal) | 0 to 14: the youngest light code of the sample's rays. 15: the sample's motion bit | The resolve | Spatial dispatch (code and bit), the test fixture `SamplePass`, `tools/Tertius.ReflectionReference` |
-| Surface test image (R16UI, `t0-89zi`) | 0 to 7: the pass bits, as on main. 8: `SurfaceMoved`. 9: `SurfaceMovesOnScreen` | The surface test pass | Pass bits: the accumulation, the plan's and the tracer's reprojections. Bit 8: the ray plan. Bit 9: the resolve |
-| Hit light alpha (RGBA16F array, both layers) | 0 or 1: whether the pixel's surface moved | The ray plan, from bit 8 of the surface test image | A ray's hit |
+| Surface test image (R16UI, `t0-89zi`) | 0 to 7: the pass bits, as on main. 8: `SurfaceMoved`. 9: `SurfaceMovesOnScreen` | The surface test pass | Pass bits: the accumulation, the plan's and the tracer's reprojections. Bit 8: the leaving light pass. Bit 9: the resolve |
+| Hit light alpha (RGBA16F array, both layers) | 0 or 1: whether the pixel's surface moved | The leaving light pass, from bit 8 of the surface test image | A ray's hit |
 
 - The light code of a record had 15 bits. Now it has 14, so a light age above 16,382 codes as 16,382. That changes no cut while a history holds fewer than 16,382 draws, the rule that the diagnostic's codes already follow. Under the diagnostic the codes stop at 8,190, by the same rule.
 - `sample_age.glsl` holds `SampleMotionBit`, `LightCodeMask`, `RecentLightAge`, `sampleAgeOf`, `lightCodeOf`, `sawMotion` and `recentLightCode`. The tracer and both accumulation dispatches include it. `TemporalSignal.SampleMotionBit` and `TemporalSignal.LightCodeMask` are their C# twins, for the tests and `tools/Tertius.ReflectionReference`, whose sample-age file keeps the light code alone. `screen_trace.glsl` keeps the record's own layout, as now.
@@ -810,7 +810,7 @@ Puffs and transparent objects are not in the depth that the rays walk, so no ray
 
 The orchestrator suggested three things. The verdicts, from the code:
 
-- The moved signal as the hit's motion minus the camera's motion: right for the screen tracer. The ray plan computes it once per pixel, because it already reads each pixel's motion and record. It hands it to the hits in the hit light's unused alpha, so no hit makes an extra read.
+- The moved signal as the hit's motion minus the camera's motion: right for the screen tracer. The leaving light pass computes it once per pixel, because it already reads each pixel's motion and record. It hands it to the hits in the hit light's unused alpha, so no hit makes an extra read.
 - A hit that left the screen or became hidden since the last draw, as a change: a ray keeps no memory of its last hit, so "became hidden" cannot be seen per ray. The hidden surface cannot be hit, and the ray now hits an old still surface. "Left the screen" can be tested per ray. But both happen only while the camera moves, and then every receiver moves on screen. So the receiver's own motion covers both, for exactly those draws, with no work in the tracer. The design takes that.
 - A shadow that moves onto a still surface: the light age at the hit covers it. The record's exact light is the surface's direct diffuse light, which the shadow changes. The record counts it after 4 draws, as it counts a switch. The moved mark correctly stays off.
 
@@ -919,7 +919,7 @@ Evidence is not a case of the union. It acts on every signal whose samples have 
 |---|---|---|---|---|---|
 | σr of bounce light | Alpha of the diffuse fast history, RGBA16F, two by parity (existing images) | `TemporalSignal` | Signal set: 2 (last draw) and 3 (this draw). Filter set: 3 | Temporal dispatch. Filter feedback step | Next draw's temporal dispatch. Spatial box. Filter variance dispatch |
 | Sample age of each signal | R16UI, render size (existing images). The diffuse one came with `ter-wkvw` on this branch | `TemporalSignal` | Tracer set: 21 (reflections), 23 (bounce light). Signal set: 11 | Resolve | Temporal dispatch. Spatial dispatch (new) |
-| Moved mark | Alpha of the hit light, RGBA16F array of two layers (existing image) | `ScreenTraceImages` | Tracer set: 27 | Ray plan | A ray's hit |
+| Moved mark | Alpha of the hit light, RGBA16F array of two layers (existing image) | `ScreenTraceImages` | Tracer set: 27 | Leaving light pass | A ray's hit |
 | Moved bit of a ray | Bit 15 of `w` of the ray records, RGBA16UI arrays (existing images) | `ScreenTraceImages` | Tracer set: 12 and 14 | Rays' passes | Resolve |
 
 Removed, with their readers and writers:
@@ -1004,7 +1004,7 @@ Still possible, by name:
 |---|---|---|
 | Information leakage | σr has writers in two modules. The accumulation updates it, and the filter's feedback step carries it. | σr must follow S wherever S changes, and the feedback step is already the second writer of S. A write-back in the accumulation makes the accumulation run a filter step. |
 | Information leakage | The sample age's layout is known to the tracer, the accumulation, the test fixture `SamplePass` and `tools/Tertius.ReflectionReference`. | The shaders share one include. The two C# readers take the layout from one class of constants. A GPU test writes a code and a motion bit through the fixture. It reads the cut and the box, so a drift fails it. |
-| Conjoined methods | The ray plan writes the moved mark into the hit light's alpha, and a ray's hit gives it meaning. | The plan and the hit already share the hit light. The mark describes the light that leaves the pixel, so it lives beside that light. One comment at each end states it. |
+| Conjoined methods | The leaving light pass writes the moved mark into the hit light's alpha, and a ray's hit gives it meaning. | The plan and the hit already share the hit light. The mark describes the light that leaves the pixel, so it lives beside that light. One comment at each end states it. |
 | Temporal decomposition | The evidence passes the plan, the rays, the resolve and the spatial dispatch. | It follows the ray's own data path. Each pass adds what only it knows. The plan knows the pixel's motion, and the ray its hit. The resolve knows the rays that the sample takes and the pixel's own motion. The spatial dispatch knows the block. |
 | Non-obvious code | The young estimate's negative sign, from the variance dispatch to the feedback step. The moved bit above the light code in a record and a sample age. | Each stays inside one module with one definition: the sign in two shaders of the filter, the bits in `screen_trace.glsl` and `sample_age.glsl`. A separate image costs a binding and a store per pixel. |
 
@@ -1018,12 +1018,12 @@ The step numbers are those of section 23.
 |---|---|---|
 | σr, bounce light | Temporal dispatch update (2a). Feedback step carry (2b) | Temporal reprojection (2a). Spatial box (2a). Variance dispatch, no code change (2b) |
 | `sample_age.glsl` constants | Step 11 | Resolve (13). Temporal and spatial dispatches (12) |
-| Moved fact and on-screen motion fact, bits 8 and 9 of the surface test image | Surface test pass (`t0-89zi`) | Ray plan, the moved fact. Resolve, the motion fact |
-| Moved mark, hit light alpha | Ray plan (13), from bit 8 of the surface test image | A ray's hit (13) |
+| Moved fact and on-screen motion fact, bits 8 and 9 of the surface test image | Surface test pass (`t0-89zi`) | Leaving light pass, the moved fact. Resolve, the motion fact |
+| Moved mark, hit light alpha | Leaving light pass (13), from bit 8 of the surface test image | A ray's hit (13) |
 | Moved bit and 14-bit light code of a ray record | `recordOf` (13) | Resolve (13). Diagnostic field, narrowed (13) |
 | Sample age: light code and motion bit | Resolve (13). Test fixture `SamplePass` (12) | Spatial block level (12). `tools/Tertius.ReflectionReference` (13) |
 | Block evidence level, derived and never stored | Spatial dispatch (12) | Box and cut in the same workgroup (12) |
-| L after a cut to `FullRateFrames` | Spatial dispatch (12) | Next draw's temporal dispatch. The ray plan, which traces own rays below `FullRateFrames`. The young limit of the variance dispatch. No code change |
+| L after a cut to `FullRateFrames` | Spatial dispatch (12) | Next draw's temporal dispatch. The leaving light pass, which traces own rays below `FullRateFrames`. The young limit of the variance dispatch. No code change |
 | `HistoryConfidence`, two cases | `SignalParameters` (12). `TemporalSignal.ConfidenceOf` (12) | Push constants (12) |
 | `retainedSigmas` push constant | `AccumulatePushConstants.Of` (2a) | Spatial box (2a) |
 | `ShaderVariant.LightAge` with the spatial dispatch | `HistoryInstrumentation.cs`, `Tertius.Rendering.csproj` (12) | `TemporalSignal.LightAgeShader`. `ShaderVariantTests` (12) |
@@ -1047,7 +1047,7 @@ The design settles these points by its own rules (the user's rule: settle small 
 - A light change stays recent for the light ages 0 to 6, 11 draws after it begins (section 8.3).
 - Motion narrows the box and does not cut, because a cut forces the full ray rate for as long as the motion lasts (section 8.2).
 - The receiver's own motion stands for every change that the camera's moves cause, instead of per-ray tests of the screen's edge (section 9).
-- The ray plan computes the moved mark per pixel, and the hit light carries it.
+- The leaving light pass computes the moved mark per pixel, and the hit light carries it.
 - The threshold of motion is the gate's `LeastMotion`, 1/32 pixel per draw, or the motion target's rounding.
 - The reflections' σr pair goes, because only the statistic read it.
 - `WidenedBox` requires a light age. Without one, the bounce light takes the narrow box.
