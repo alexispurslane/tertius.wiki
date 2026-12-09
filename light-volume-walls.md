@@ -904,6 +904,8 @@ The tilted plate step is the largest step, between places 4 mm apart, of the par
 
 This section is the design of [#168](https://github.com/alexispurslane/tertius/issues/168). It replaces the light field's transport (the faces' visibility, the 27 taps, the sweep preparations and the sweeps) with one ray per cell, grid and field direction that reads the planes. The research prototype is on the branch `t3/one-plane-model-research` behind switches that the build does not keep. Its pictures and clip are in [`docs/research/one-plane-model/`](https://github.com/alexispurslane/tertius/blob/697da5f0574c29819a215f4c308c975c5979eb3f/docs/research/one-plane-model/README.md) on that branch.
 
+**Decision (2026-12-09):** the sweeps are the light volume's permanent transport, and the trace is dropped. #170 and #171 built the one plane model under the sweeps: the planes block the lines, carry their bins' paint and glow, and are lit, emit and gather at their own places, and the faces are gone. The trace's build (#169) found that one ray per direction makes hard bands through doorways, and the soft variant with 4 rays per direction cost 1.517 ms on the deck against the sweeps' 0.939 ms. The sweeps' known flaw stays: their tap blending spreads a small far source's light, which flickers near small panels. #169 and #172 are closed as not planned, and the trace's code is on the branches `issue-169-plane-trace` and `research-169-cone`. The rest of this section is the research record.
+
 **Status (2026-12-08):** research done, nothing built. The trace makes the GPU frame 0.37 to 0.51 ms shorter on the three timing scripts, it holds the glowing-panel walk without a pop, and with the hit's light place it keeps the closed box dark. The build plan is at the end.
 
 ### Terms
