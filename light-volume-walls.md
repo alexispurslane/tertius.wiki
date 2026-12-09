@@ -795,6 +795,133 @@ Stills at the scenes' own settled exposures (deck −3.138 stops, cabin −0.049
 
 **Cost.** On aleph at 2/3 render scale against main 14adb389c: +0.017 ms on the deck, +0.034 ms in the cabin and +0.018 ms in the crowd, each within the runs' noise.
 
+## One plane model (#168)
+
+This section is the design of [#168](https://github.com/alexispurslane/tertius/issues/168). It replaces the light field's transport (the faces' visibility, the 27 taps, the sweep preparations and the sweeps) with one ray per cell, grid and field direction that reads the planes. The research prototype is on the branch `t3/one-plane-model-research` behind switches that the build does not keep. Its pictures and clip are in [`docs/research/one-plane-model/`](https://github.com/alexispurslane/tertius/blob/697da5f0574c29819a215f4c308c975c5979eb3f/docs/research/one-plane-model/README.md) on that branch.
+
+**Status (2026-12-08):** research done, nothing built. The trace makes the GPU frame 0.37 to 0.51 ms shorter on the three timing scripts, it holds the glowing-panel walk without a pop, and with the hit's light place it keeps the closed box dark. The build plan is at the end.
+
+### Terms
+
+- A **ray** starts at a cell's field point (THE FIELD POINT) and runs against the light's travel of one field direction d: along `-normalize(directionStep(d))`. Each cell of each grid casts one ray per direction, 32 per cell, 448,768 in all.
+- A **crossing** is a point where the ray crosses a plane inside its cell's box grown by the seam margin (1/8 cell), at a column whose touch-mask bit is set. At each of its points the ray meets the planes of the finest grid whose box holds that point (THE LINES' OCCLUDERS).
+- A **front crossing** meets a plane that faces the ray (`dot(n, r) < 0`). A **back crossing** meets a plane that faces away.
+- The **hit** is the plane that the ray takes: the nearest crossing, or the nearest front crossing when it lies at most 1 cm (the **front window**) behind a nearer back crossing.
+- A plane's **cover** is its bin's projected area over the area of its touch mask, at most 1. It keeps the light area-exact (#68): a 10 cm panel in a 1 m cell has a cover of 0.01 under a mask of one column.
+- The **light place** of a hit is the place where the shading pass lit the hit's light: today the place of the hit cell's face of the plane's facing, the mean place of all the face's surfaces.
+
+### The model
+
+What causes what:
+
+```mermaid
+flowchart LR
+  T[captured triangles] --> B[bins: geometry and look]
+  B --> P[planes, covers, field points]
+  B --> F[faces: paint, glow, places]
+  F --> S[shading: lamps at each light place]
+  P --> R[trace: 32 rays per cell, first plane]
+  R --> H[hit words]
+  H --> X[fetch: cover × hit's radiance, or the sky]
+  S --> X
+  X --> FL[filter: 6 diffuse + 6 broad lobes]
+  FL --> G[bounce gather: bounce-1 light per face]
+  G --> X
+  FL --> RD[pixel read, unchanged]
+```
+
+1. **The capture** writes the bins (geometry) as today, and the look: paint, glow and area per group (lasting and movers).
+2. **The reduce pass** writes the planes, each plane's cover and each cell's field point.
+3. **The shading pass** lights each light place with the lamps and their shadow maps per group.
+4. **The trace** writes one hit word per field entry: the hit's cell and slot, "blocked", or "sky". A ray that leaves the outer grid hits the sky.
+5. **The fetch** turns the hit words into the field: for a hit, cover × the hit's radiance of bounce 0 (glow plus paint × lamp light) with transmission 0; for a blocked ray, no light and transmission 0; for the sky, no light and transmission 1, which the read turns into the environment map's light in that direction.
+6. **The filter and the read** do not change. Bounce 1: the bounce gather lights the faces from the bounce-0 lobes, and a second fetch of the same hit words writes the field of bounce 1. The trace runs once per frame.
+
+Who owns what: the reduce pass owns the planes and covers, the trace owns the hit words, the fetch owns the field. The hit words do not depend on light, so one trace serves both bounces.
+
+### What stays and what goes
+
+| Stays | Goes |
+|---|---|
+| Field (`volume.field`), its directions and its meaning | The faces' visibility (`volume_vis.comp`) |
+| Filter into 6 diffuse and 6 broad specular lobes | The 27 taps and the border taps (`volume_source*.comp`) |
+| The whole pixel read, with #166's masks and paused #167 | The sweep preparations and the 3 sweeps per bounce |
+| Planes, bins, touch masks, field points, seam margin | The share hand-over in the look's capture (build step 2) |
+| The environment map for light from beyond the volume, by direction | The faces as the look's record (build step 2) |
+
+### Decisions
+
+1. **A back crossing blocks.** A plane that faces away from the ray has a solid on the ray's side, so the ray takes no light. A closed box's wall stops rays from both sides. Lost light is accepted, a leak is not.
+2. **The front window of 1 cm.** The two faces of a thin sheet fit two planes that can cross the ray in either order within a few millimeters, through the fit's error and the seam margin. With the first crossing alone, a ray could meet the sheet's back plane first and be blocked in front of a lit face. A front crossing at most 1 cm behind wins. 1 cm is half of the thinnest wall in the test scenes (2 cm), so a ray from inside a closed box still meets the inner face first.
+3. **One ray per direction.** The walk past three glowing panels (below) showed no pop from the trace. The field points and the directions are fixed in the world, and a snap moves a grid by whole cells, so a still emitter's rays do not change when the camera walks. A moving emitter was not tested: its hits change cell by cell, and that is the first thing a build test must cover.
+4. **Every ray every frame.** Nothing is cached across frames. A hit cache for rays that meet only surfaces at rest is a later cost step, after the rest cache (#151) owns which surfaces are at rest. It is not part of this design.
+5. **The hit's light place (new).** A hit takes its light only when the segment from the hit point to its light place crosses no other plane of the hit cell. Otherwise the ray counts as blocked. The reason is the closed box: the floor outside a closed box and the box's floor slab, 2 cm above it inside, fall into one bin and one face, because they face the same way and lie in the same third of a 0.5 m cell. That face's place lay inside the box and took the red lamp, and the rays from outside that hit the floor's plane carried it out. Main hides the same fault with the faces' visibility, whose lines start at the face's place. The check costs one loop over the hit cell's planes per ray.
+6. **The one-axis step.** The walk steps one axis at a time, the lower axis on a tie. The rays start near cell centers along integer directions, so most cell crossings are ties, and testing every cell beside a tie took half of the trace's time. The cell that a tie skips comes next with an empty span, whose planes the seam margin still tests.
+7. **The look needs weight 1 only where rays meet it.** A ray meets the planes of the finest grid that holds each point, so it reads a level's look only outside the next finer grid. There the capture's hand-over weight is already 1, and the faces' look equals a look captured at weight 1. So the build can drop the hand-over from the look's capture, the band jobs and the look's restriction without a change in light. A look per bin instead of per face changed only the cockpit, where 3.7% of the pixels darken by more than 8 levels: the glow and paint of a light strip and a console side now stay with their own planes.
+
+### Measures
+
+All on aleph, RX 9060 XT, Linux. Stills at each scene's own settled exposure against main `bd6eabef3` (deck −3.07 stops, cabin 0.18, cockpit 3.69, seat −0.05). Timing at 1920 × 1080 at 2/3 render scale, a warm-up and 5 interleaved rounds, `tools/ab-timing`.
+
+**The closed box.** A 1 m box of 2 cm gray walls on a floor, a red lamp inside, seen from outside at the auto exposure's limit (+10 stops). Main is black outside. The trace before decision 5 lit the box's outer walls and floor rectangles beside it red. With decision 5 the outside is black, as in main. With only the 0.5 m grid's rays the leak stayed whole, with only the other grids' rays it was almost gone, and without the bounce-1 light it stayed. That located it at the 0.5 m cells' bounce-0 hits.
+
+**Stills against main** (share of pixels that change by more than 8 of 255):
+
+| Scene | Change > 8 | Brighter | Mean luma, main → trace | Where |
+|---|---:|---:|---|---|
+| Deck | 0.00% | 0.00% | 100.57 → 100.16 | no visible change |
+| Cabin | 21.16% | 19.10% | 91.97 → 95.53 | floor and walls a little brighter in soft blotches; the seat front a little darker |
+| Seat | 22.15% | 20.02% | 88.64 → 92.33 | as the cabin; the seat back behind the helmet darker |
+| Cockpit | 21.86% | 8.81% | 112.41 → 111.50 | right wall brighter; ceiling and console darker |
+
+No change has the shape of a leak: no light on the far side of a wall, no hard edge along a cell. The black shard behind the seated person's helmet is the same in main and in the trace, so it belongs to the pixel read. The roof frame's crop shows no new fault.
+
+**The glowing-panel walk.** Three panels of 10 × 10 × 1 cm, emissive 400, 2.5 m up, 1 m (red), 3 m (green) and 6 m (blue) from a white wall. The camera walks 12 m along the wall at 3 m/s, across grid snaps, at a fixed exposure. With and without decision 5 the trace's frames are the same to the bit. The largest relative jump of a tile's mean from one frame to the next (second difference over the tile's level, 8 × 4 tiles, per channel):
+
+| | Red | Green | Blue |
+|---|---:|---:|---:|
+| Main | 93.4 | 113.9 | 73.4 |
+| Trace | 12.3 | 11.2 | 7.4 |
+
+Main flickers frame by frame where the camera passes the green panel. Its wash of the 3 m panel on the wall is far brighter than the 1 m panel's, which is physically backward. The trace shows the 3 m panel as a faint, steady patch: it loses most of a small, far emitter's light, as one ray per direction must. Both lose the 1 m panel's light on the wall. The blue wall's flicker early in the walk is the same in both to within 2%, so it comes from a shared part, most likely the environment map's capture of the 6 m panel near the volume's border. It needs its own issue.
+
+**Timing.** Trace before decision 5 (`6d52d4e31`) against main:
+
+| ms | Deck | Cabin | Crowd |
+|---|---:|---:|---:|
+| GPU frame span, main | 6.950 | 7.833 | 7.104 |
+| GPU frame span, trace | 6.576 | 7.325 | 6.604 |
+| Difference | −0.374 | −0.508 | −0.500 |
+| Replaced passes in main (face and tap visibility, preparations, sweeps) | 0.763 | 1.054 | 0.752 |
+| Trace | 0.324 | 0.462 | 0.223 |
+| Fetch, both bounces | 0.039 | 0.043 | 0.023 |
+
+With decision 5 (`c5a7f5030`), a new A/B against the same main: the trace takes 0.339, 0.484 and 0.228 ms, and the GPU frame span is shorter by 0.369, 0.514 and 0.493 ms (deck, cabin, crowd). The check adds 0.005 to 0.022 ms to the trace. Every run of each script differs from main. The epic's bar, the volume's time at most main's + 0.1 ms, holds with 0.4 to 0.5 ms to spare. The plane look of decision 7 was not timed.
+
+### Memory
+
+The build frees the faces' visibility masks (0.34 MB), the taps (3.03 MB, of which the hit words take 1.80 MB and the covers 0.34 MB) and the sweep preparations (7.18 MB). The bins (8.08 MB, from the capture to the reduce pass) share the preparations' memory today and spill into the field's. The build must find another dead region for them, such as the field, the hit words and the filtered lobes, which the frame writes only after the reduce pass. Step 3 swaps the face records (surfaces 4.04 MB, places 8.08 MB, lights 5.39 MB) for plane records of the same count, 6 per cell.
+
+### Prior art, and how its situation differs
+
+- **DDGI** (Majercik et al., "Dynamic Diffuse Global Illumination with Ray-Traced Irradiance Fields", 2019). Probes on a grid cast a few hundred rays each per frame with hardware ray tracing against triangles, shade each hit with direct light and the last frame's probes, and blend into the probes over many frames with a hysteresis near 0.97. Visibility uses a per-probe depth moment test. It needs ray-tracing hardware, and the temporal blend hides the noise of its random ray rotation. Ours has no ray-tracing hardware and no temporal blend, so it uses 32 fixed directions against a coarse plane model, which needs no blend because the same ray hits the same plane every frame. The light place (decision 5) is the price of shading at a cached place instead of at the hit, as DDGI does.
+- **Lumen's surface cache** (Wright et al., SIGGRAPH 2022). Cards capture a mesh's material from a few orthographic views and hold its lighting at texel resolution; rays against signed distance fields read the cards, and screen probes with heavy temporal filtering gather the light. Our planes play the cards' part at cell scale with one light record each. The closed-box fault is a card resolution fault: one record spans a wall. Lumen answers with more texels. A light record per mask column (16 per plane) is our form of that, if decision 5's lost light ever shows.
+- **Light propagation volumes** (Kaplanyan and Dachsbacher, 2010). The sweeps are of this family: they move light cell to cell along fixed directions, which blurs it sideways and leaks it through thin walls that fall between taps. The trace drops propagation: every field entry reads its light from the plane that its ray hits.
+
+### Risks
+
+- **A moving small emitter** changes its hits cell by cell. The walk tested only a moving camera.
+- **Lost light** from back crossings, decision 5 and small far emitters. The stills show it only in the cockpit's ceiling and console.
+- **The trace's cost grows with the planes' count**, because a ray tests every plane of each occupied cell on its path. The cabin, the busiest scene, measures 0.484 ms.
+- **Determinism.** The trace reads only integer-built planes and writes one word per entry, so two runs on one machine match.
+
+### Build plan
+
+1. **The trace on today's face light.** The trace, the hit's light place and the fetch replace the faces' visibility, the taps, the preparations and the sweeps. Tests first: a closed box stays dark from outside on every grid; a thin sheet lit from one side; a panel's light is area-exact by its cover; the sky's transmission at the outer grid's edge; and a small glowing panel that moves across cell borders, measured for pops against main, which the research did not test. Removes `volume_vis.comp`, `volume_source*.comp`, `volume_prep.comp`, `volume_sweep.comp` and their memory.
+2. **The look per bin.** The look's capture at weight 1 where no finer grid holds a sample, the plane's look in the reduce pass, and the rest cache's slot holds the look per bin in place of the face words. The share hand-over, the band jobs and the look's restriction go.
+3. **Plane lighting per group.** The shading pass lights each plane at its own place, per group, and the bounce gather lights each plane. The faces go, with their records, and `ARCHITECTURE.md` changes to the one plane model.
+4. **Later, as a cost step:** a hit cache for rays that meet only surfaces at rest.
+
 ## Rest cache of the capture (#151)
 
 This section is the design of [#151](https://github.com/alexispurslane/tertius/issues/151). The build starts after #129, #137 and #134 merge. The research tree was a local worktree of `t3/cell-center-light-field` at 41ea054bd with switches that the build does not keep.
