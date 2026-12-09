@@ -802,7 +802,7 @@ Stills at the scenes' own settled exposures (deck −3.138 stops, cabin −0.049
 **The faults.** After the two masks, two faults stayed:
 
 - Black shards on the seat back beside the seated person. In a fixed box of 240 × 187 pixels of the seat's blind map around the person (the shard box), main had 711 blind pixels with 618 hard edges.
-- A leak into a closed box on a floor. The box's bottom wall sits 6 cm above the floor. A level's own stand-off is a quarter of the level's cell, 12.5 cm in the 0.5 m grid, so a floor place's line started inside the box. On main, 43 lines of the 0.5 m and 1 m grids from the floor took a share from field points inside the box.
+- A leak into a closed box on a floor. The box's bottom wall sits 6 cm above the floor. A level's own stand-off is a quarter of the level's cell, 12.5 cm in the 0.5 m grid, so a floor place's line started inside the box. On main, 43 lines of the 0.5 m grid from the floor took a share from field points inside the box.
 
 **The start.** A level's own line starts at `p + min(standOff, gap / 2) * n`. In this formula:
 
