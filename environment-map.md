@@ -1,5 +1,7 @@
 # Scene environment map
 
+**Planned change (2026-12-09, epic #111).** The capture will draw two stores, the far fragments first and then all fragments, and the light volume will take the far store's light at its outer border. See [near-and-far-light](near-and-far-light).
+
 Ticket: `ter-nl5u`, a member of the rendering upgrade epic (`ter-sglu`, [rendering-upgrade.md](rendering-upgrade)). The user chose the design on 2026-10-25, in the ticket's last note, and answered this doc's two open points on the same day (decisions 12 and 13). This doc fills in the details.
 
 This doc is written against main at `af2d0a8c` and against two designs on their branches. The automatic exposure design, [auto-exposure.md](auto-exposure) (`ter-zzyr`), gives the compute pipelines (`ComputePipelineDesc`, `ImageUse.SampledCompute`, `BufferUse.ComputeRead` and `ComputeWrite`), `FrameClock`, `VulkanRenderer.MeteringStepSeconds`, the step of a draw that `DrawFrame` takes, `exposure.glsl` and the `exposure` parameter of `surfaceRadiance`. The ambient occlusion design, [ambient-occlusion.md](ambient-occlusion) (`ter-b3h5`), splits the ambient light into an ambient source and its occlusion: `AmbientTerms`, `hemisphereAmbient` and `occludedAmbient` in `lighting.glsl`.

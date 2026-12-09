@@ -1,5 +1,7 @@
 # Dynamic diffuse lighting and rough reflections
 
+**Planned change (2026-12-09, epic #111).** The outer grid's border will take the environment map's far light per direction, and a pixel inside the volume's box will take its diffuse light from the volume alone. See [near-and-far-light](near-and-far-light).
+
 On 26 November 2026, the project selected a directional light volume for local diffuse bounce and broad reflections throughout the game. The glossy screen tracer supplies detailed reflections. The decision follows the moving red reflector and moving emissive panels in [issue #18](https://github.com/alexispurslane/tertius/issues/18).
 
 | Surface or region | Source of indirect light |

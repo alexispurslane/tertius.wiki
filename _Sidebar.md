@@ -20,6 +20,7 @@
 - [[Editor|editor]]
 - [[Environment maps that know their distances|environment-map-distances]]
 - [[Scene environment map|environment-map]]
+- [[Near and far light|near-and-far-light]]
 - [[Environment maps per frame on the camera's chain|environment-maps-per-frame]]
 - [[Host and scripted runs|host-and-scripted-runs]]
 - [[Light pairs: the second try at the light budget|light-pairs]]
