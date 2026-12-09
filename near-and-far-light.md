@@ -53,7 +53,7 @@ Two faults follow:
 2. The outer grid's border input in direction d is the far store's light over the cone that d covers, with a transmission of 1.
 3. The sweeps carry the far light inward one direction at a time, and the planes block it. The gather of the second round lights the planes with it, so they bounce far light and sky light once.
 4. A pixel inside the volume's box takes its diffuse light from the field alone. The term `d.a × map` goes, and gray paint bounces at full share.
-5. A pixel outside the box takes the map's irradiance. Which store it reads is open point 2.
+5. A pixel outside the read's reach takes the full store's irradiance, as on main (#189). The outer grid has no fade toward the sky: the border input enters only where a cell's upstream neighbor lies outside the grid.
 6. A rough surface reads its reflection from the full store, corrected for its place (#112). A smooth surface keeps its reflection rays.
 
 **Why a box clip, not a distance per texel.** A border cell behind a near wall needs the light from behind that wall. A cut by distance per texel on the full store gives zero there, because the near wall hides what lies behind it from the eye. Pass 1 draws that light. #74's research variants C and D used the cut by distance.
@@ -65,16 +65,22 @@ Two faults follow:
 - The planes bounce far light. Today the field holds none, so the volume misses the sky's bounce. That can be one cause of #111's gap: at full gray share, the volume gave about a third of the map's near light outdoors.
 - The far part of the hand-over is continuous: a border cell takes the far light that a pixel just outside the box reads from the map.
 
+## Results of the measurement (#189)
+
+The report is in `docs/research/issue-189/` (PR #192). Its prototype took the current map, clipped to outside the box, as the border input.
+
+1. **The closed-room leak came from the outer grid's fade, not from the planes.** With the fade, halls whose walls reach the outer two layers (7 to 9 m) let in 12 to 70 levels of 255 of sky: `volume_source.comp` stores a pass of 1 − `auth` for a wall in the outer grid's last cell, `roundedPass` makes it 1 where the share is 1/2 or less, and the edge by rays adds sky on top. Without the fade, every closed room reads a transmission of 0, and #188's roof tests pass at every share. So the outer grid has no fade toward the sky (decision, 2026-12-09). The sweep already takes the border input exactly at the border: `upstream()` in `volume_sweep.comp` returns `parentOutgoing` for an upstream cell outside the grid. The fade existed because the old border was open sky with no walls, so a wall that entered the box at a snap popped. With the far store, a wall outside the box is in the store, and at a snap its light moves from the store to its planes. The four exceptions that served the fade (`roundedPass`, `auth`/`sAuth`, the edge by rays, `keep`) go with it.
+2. **A pixel outside the read's reach reads the full store**, as on main. The far store lacks that pixel's surroundings: in the prototype, pixels between 7.5 and 9 m saw past their walls to the sunlit outside. The far store's cut stays at the box, because it is the border's input. The step at the box's edge was about 0.
+3. **The seam is in the read's hand-over band, 6.5 to 7.5 m**, where the volume gives 2.2× the map (33.4 against 15 levels on the shadowed ground at tick 540). +7.5 levels of it is the far light's bounce, which the capture lacks because it lights its surfaces without ambient light. The border's direct far light reads 1.33× the map's. A read span of 0.5 cells moves the seam 1 m out and does not close it.
+4. **Stale faces** showed no sky at walls that had just left the box in the walk, so the far store needs no margin.
+
 ## Open points
 
-The measurement (#189) answers points 1 to 3 before the build.
-
-1. **The closed-room leak.** A closed room's walls lie inside the box, so the far store shows the sky through them. A leak in the planes then passes sky light, where today it passes the room's own dim walls as the eye sees them. #184 found 5.5% of the sky in a closed room with `keep` removed.
-2. **The source outside the box.** From the eye, the near ground fills most of the lower hemisphere. In the far store those directions show what lies under the ground, so a far wall's lower half would read that light instead of the ground's bounce. The full store shows the near ground, which stands in for the ground near the far wall, as today. The step at the box's edge decides between them.
-3. **#91 on the planes model.** Its numbers predate the planes.
-4. **Stale faces.** A face can be up to six frames old, and the box snaps with the camera, so a face's clip box can lag the volume's.
-5. **Specular counted twice.** With far light in the field, the volume's glossy lobe holds far light too. #112 must not add the map's specular light on top of it.
-6. **Cost.** The second light pass of each face. The border lookups are cheap: about 1,000 border cells × 32 directions.
+1. The seam: the 1.33× of the border's direct far light, and the far light's bounce on the map's near surfaces (#191).
+2. Steps at grid snaps: the prototype's walls stepped by up to 10.2 levels at a snap, against 6.0 on main (#191).
+3. #91 still fails in the prototype: the hallway's walls −39 and the orbit cabin's floor −11 between an outer grid of 18 and 22 cells (#191).
+4. Specular counted twice: with far light in the field, the volume's glossy lobe holds far light too, so #112 must not add the map's specular light on top of it.
+5. Cost: the untuned prototype's light volume pass cost 0.30 to 0.37 ms more. The border's 32 values can be computed once per frame, and the four removed exceptions save some time.
 
 ## Order
 
