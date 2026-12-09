@@ -902,6 +902,63 @@ The tilted plate step is the largest step, between places 4 mm apart, of the par
 
 #181 took both: see the next section.
 
+## The taps' exceptions and their reasons (#184, decided 2026-12-09)
+
+**Decision (the renderer line's orchestrator, 2026-12-09):** the transport keeps one model with seven exceptions, and each exception stays for a behavior that a person sees go wrong without it. Four other exceptions are gone.
+
+**Terms.**
+
+- *Tap* = one of the 26 links from a cell to a neighbor cell. Its *line* runs between the two cells' field points, and it is open or closed.
+- *Hit* = the plane that closed a tap's line, when the tap takes that plane's light as its cover.
+- *Rate* = the share of a plane's light that one cell takes along one direction: the plane's projected area over the weights of the taps that it sees.
+- *Pin* = a test that fails without an exception. A pin shows that the exception does something. It does not show that anyone needs it.
+
+**The model.** Sweeps are the transport. Each pair of neighbor cells gets one line test between field points per frame. The plane that closes a line adds its own light in each direction that it faces, by its cover. Each of 32 directions pulls from 4 of the 26 neighbors with bilinear shares.
+
+**Removed.**
+
+| Exception | Its old fault | Without it |
+|---|---|---|
+| The second hit of a tap | Design P2's taps of 16 rays kept two hits. No writer set the second after the planes (#146). | Every still equal to main's. |
+| The score that chose a tap's hit plane (`pickInGridHitPlane`, `pickHitPlane`) | Design P2 (#100): the met plane only if it held a quarter of the cell's largest area, else the plane that leaned most along the tap. | The hit is now the plane that closed the line, if it faces the tap's cell. Of 547 taps closed by a third cell's plane, the score gave 190 another plane. At most 7 levels in the stills. |
+| The second and third plane rates (`rateCross`, `rateExcess`) | Design P2's area-exact emission (#100, #68). | One rate. A card through a row of cell centers sent 3.5% more light than the same card beside them; with one rate the two agree within 0.5%. At most 24 levels at single pixels. |
+| The finer planes in the planes' visibility | A cell face's mean place could stand inside a closed box (#158). A plane is one bin since #171. | The closed box stays closed. The cabin's panel loses a hazy streak, and its plane visibility costs 0.12 ms less. |
+
+**Kept, with the behavior each protects.**
+
+| Exception | Behavior | What goes wrong without it | Pin |
+|---|---|---|---|
+| The finer planes in the taps' lines (`finerPlanesBlock`, #158) | A red lamp in a closed box lights nothing outside it. | The box's red leaks onto the floor through a wall that a coarse cell dropped, 7.6 times the residual leak. | `NoTapJoinsTheInsideOfAClosedBoxToItsOutside`, `AClosedBoxOnAFloorShowsTodaysPinnedRed...` |
+| A border tap's line ends at the coarser cell's center | An end wall's light along a corridor does not jump when the grid moves. | The line passes a thin baffle on one side of a snap only; the wall's light jumps by 1.6 times its change between other steps. | `AnEndWallLitAlongACorridorChangesNoMoreAtASnap...` (0.25 m, baffle) |
+| The rounded pass (`roundedPass`) | No sky through a roof in the outer grid's last layer. | The cabin's floor under the deck's roof gets up to 33 levels of sky. Both smooth forms that pass every test still let 28 or more through. | The cabin still. A small roof in the top layer did not reproduce the leak. |
+| The cell's own cover takes its part of the passing light (`keep`) | No sky through a roof into a closed room. | The outer grid's bottom layer under a roof gets 5.5% of the sky. | `TheOuterGridsBottomLayerUnderARoofGetsNoSkyThroughTheRoof`. The slanted-wash tests also fail, but they come closer to the right value, so they are no reason. |
+| The outer grid's share on a closed tap (`auth`, `sAuth`, #75) | The volume hands over to the sky smoothly at its edge. | Walls in the last cell block all sky, the sky behind them pops on at a grid move (0 to 4.45 in one step), and a sunlit reflector sends 0.82 of its light where its share is 0.5. | The three tests of the outer grid's last cell |
+| The edge by rays (`rayLeavesOuterGrid`) | No sky through a roof into a closed room. | The bottom layer under a roof gets 72% to 75% of the sky. | `TheOuterGridsBottomLayerUnderARoofGetsNoSkyThroughTheRoof` |
+| A plane sees no field point more than 0.05 cell behind it | A lit face does not light the dark side of its own panel. | 5,338 pixels of the cabin's shadowed panel underside double in brightness. | The cabin still; `ACardSeenNearlyEdgeOn...` fails only by 0.0016 past its bound. |
+
+**Measures on the final head.** The stills at each scene's settled exposure, against main `cb1b647c6`:
+
+| Scene | Changed pixels | Above 2 levels | Above 8 levels | Largest step | Crop |
+|---|---|---|---|---|---|
+| Cabin | 205,148 | 250 | 27 | 23 | [main, head, change x8](https://github.com/alexispurslane/tertius/blob/research/issue-184-exceptions/docs/research/issue-184/final-cabin.png) |
+| Corridor (cockpit still) | 312,295 | 326 | 20 | 18 | [main, head, change x8](https://github.com/alexispurslane/tertius/blob/research/issue-184-exceptions/docs/research/issue-184/final-cockpit.png) |
+| Deck | 19,442 | 1 | 0 | 3 | [main, head, change x8](https://github.com/alexispurslane/tertius/blob/research/issue-184-exceptions/docs/research/issue-184/final-deck.png) |
+| Crowd | 22,727 | 13 | 0 | 5 | [main, head, change x8](https://github.com/alexispurslane/tertius/blob/research/issue-184-exceptions/docs/research/issue-184/final-crowd.png) |
+
+The corridor walk, 180 frames at 60 Hz game speed, main left: [walk-sbs.mp4](https://github.com/alexispurslane/tertius/blob/research/issue-184-exceptions/docs/research/issue-184/walk-sbs.mp4). The head's change from one frame to the next is the same as main's on average (5.649 levels) and at most 2.6% above it in any frame, so no step pops.
+
+The #73 and #78 replay (`research/issue-171-replay`) gives the same wrong first-bounce light as main: 0.100 of the right light in the corridor's 1 m grid on both.
+
+The light volume's GPU passes on aleph's RX 9060 XT, 2/3 render scale, `tools/ab-timing` against main `cb1b647c6` in its own checkout, a warm-up and 5 interleaved rounds, medians:
+
+| Script | Main | Head | Difference |
+|---|---|---|---|
+| Deck (`temporal-upscale-timing`) | 1.017 ms | 0.992 ms | −0.025 ms |
+| Cabin (`ter-kh4g-cabin-timing`) | 1.603 ms | 1.455 ms | −0.148 ms, of which plane visibility −0.123 ms |
+| Crowd (`ter-kh4g-crowd-timing`) | 1.180 ms | 1.142 ms | −0.038 ms |
+
+Pictures: `research/issue-184-exceptions`, `docs/research/issue-184/`.
+
 ## The start at a grazing plane and the read's penumbra (#181, decided 2026-12-09)
 
 **Decision (the renderer line's lead, 2026-12-09):** two changes take the last hard shapes that the slab left. The gap search keeps the start in front of a plane that leans over the place at a grazing angle. The read lets a line past a plane's edge by a penumbra, because a corner stands for the light of a whole cell. PR [#182](https://github.com/alexispurslane/tertius/pull/182) builds both.
