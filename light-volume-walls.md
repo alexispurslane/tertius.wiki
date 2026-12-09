@@ -817,7 +817,7 @@ The gap search walks the cells along `n` with a DDA, at most 8 cells. It skips t
 1. Its own level's planes over the whole line.
 2. The searched grid's planes over the part of the line that rises through the gap, up to the height `gap`.
 
-Without the second piece, 7 lines still passed. With it, 0 pass at every level (`TheFloorUnderAClosedBoxTakesNoShareFromTheFieldPointsInsideIt`).
+Without the second piece, 7 lines still passed. With it, 0 pass at every level (`AFaceUnderOrOverAClosedBoxTakesNoShareFromTheFieldPointsInsideIt`). The test also hangs the box under a ceiling, with a border of the 0.25 m grid inside the gap, so the search must cross a cell against +z.
 
 **Curved planes.** A plane is the flat fit of a bin's surfaces in one cell. Where those surfaces curve inside the cell, the flat plane blocks open air beside them. The reduce pass now stores each plane's bend: 1 minus the bin's flatness, in steps of 1/30, in bits 28 to 31 of the plane's first word. The flatness is the length of the bin's summed area times normal over its area. The read blocks by `block = clamp(1 - bend / (1 - 0.8), 0, 1)`: a flat plane blocks fully, and a plane of flatness 0.8 or less does not block in the read. The walks that build the field keep every plane. A sweep of the flatness edge took the shard box from 706 to 41 blind pixels at 0.8. A wider soft band of 0.15 at the cover edge was rejected: it let 0.0047 of the closed box's red out.
 
