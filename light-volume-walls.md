@@ -992,6 +992,60 @@ The build frees the faces' visibility masks (0.34 MB), the taps (3.03 MB, of whi
 - **The rest cache** keeps the rest group's look per bin, 126 words per slot, and its start copies only the looks of bins with area. The cache grows from 20,252,412 to 27,320,508 bytes.
 - **Cost.** In a matched A/B on aleph's RX 9060 XT at 1920 × 1080 and 2/3 render scale, 5 runs per tree, the light volume's GPU passes together cost 0.026, 0.021 and 0.026 ms more than main's in the deck, cabin and crowd scripts. Two cuts that did not pay, measured and dropped: a subgroup sum of the look in the capture, and a reduce pass whose workgroup copies the looks with contiguous writes.
 
+
+### Plane lighting per group, as built (#171)
+
+[#171](https://github.com/alexispurslane/tertius/issues/171) lights, emits and gathers each plane at its own place, and removes the faces. It is build step 3 above. The trace of step 1 is not built, so the plane visibility, the taps, the sweep preparations and the sweeps stay, and they read the planes. The model: **a plane is the one record of the surfaces of its bin, and every pass that read a face reads a plane.**
+
+- **The plane's surface.** The reduce pass writes each kept slot's record (`volume.planeSurfaces`, 64 bytes): the bin's area, area times normal and mean place, and the movers' area, normals and mean place. Each bin sums its movers' shape as a third look block: every sample of a mover adds its area, normal and place words to it too. So the lasting group's shape, the bin's less the movers', is exactly the samples at rest.
+- **The shading pass** runs after the reduce pass, one pixel per plane slot. It lights each group that holds paint at that group's place, 5 cm off along that group's summed normal, as the faces' groups were lit (#93).
+- **The outgoing pass** writes each plane's sent light (`volume.planeSent`): each group's glow, and its paint times its own light.
+- **The plane visibility** (`volume_vis.comp`) runs one line set per plane slot. A line leaves out only the plane that it starts on, so the other planes of its cell can block it.
+- **The taps, the sweep prep and the bounce-1 gather** read the plane that a line meets, its sent light and its paint. A tap's hit code names a plane slot, not a face side.
+- **No capture weight follows the camera.** A coarser level captures only the samples outside the finer grid's box, at the weight 1, and the restriction fills the box from the finer grid's bins whole. The share weighs the light only where the light field and the readers hand over. A plane in the hand-over band sends the same light as one beyond the finer grid (`APlaneInTheHandOversBandSendsTheSameLightAsOneBeyondTheFinerGrid`).
+
+**Decisions.**
+
+1. **A dropped bin's look goes with its shape.** Its light is lost, which can open no leak. On #170's test scene of 400 random boxes and spheres, the dropped bins hold 0.03%, 0.52% and 4.5% of the gray paint on the three grids.
+2. **The prototype's light place check is not ported.** It tested the segment from a plane's place to the lit place against the cell's other planes. The thin end planes of a panel, which its touch mask keeps, then blocked the light of a group beside the panel: a mover beside a lit wall got 8e-5 of its wash. The visibility lines start at the plane's place, and the closed box keeps its pinned 0.0006895 without the check.
+3. **A parent plane at the finer grid's edge takes its light at the mean place of all its surfaces**: its children's, which the restriction gives it, and its own capture's outside the box. That place can lie on neither part. It is a pinned limit (`AParentPlaneAtTheFineGridsEdgeTakesItsLightAtTheMeanPlaceOfAllItsSurfaces`).
+4. **The coarser grids' planes inside the finer box are lit too.** Before, a face there held only the band's own paint. So the shading evaluates more places than the faces did.
+
+**The replay.** The branch `research/issue-171-replay` (`tools/research171`) measures the wrong first-bounce light of the planes and of the face model on the same samples, on aleph. The capture keeps each bin's first 16 main samples. The right light is the area-weighted mean of the lights at the samples, each 5 cm off along its own normal. The face model is one place per facing and group at the mean place of the facing's three bins' samples. Cells that touch the next finer grid's box are left out.
+
+| Scene | Grid | Planes | Faces |
+|---|---|---:|---:|
+| Corridor walk, frame 127 | 0.25 m | 0.018 | 0.022 |
+| Corridor walk, frame 127 | 0.5 m | 0.013 | 0.033 |
+| Corridor walk, frame 127 | 1 m | 0.094 | 0.149 |
+| Corridor walk, all 179 frames, 1 m | mean (range) | 0.100 (0.083 to 0.121) | 0.139 (0.121 to 0.153) |
+| Deck, tick 399 | 0.25 m | 0.073 | 0.131 |
+| Deck, tick 399 | 0.5 m | 0.015 | 0.041 |
+| Deck, tick 399 | 1 m | 0.069 | 0.099 |
+
+The face model's 0.149 matches #73's 0.142 and 0.158 on the Mac, so the instrument agrees with the old replay. The bars of #80 (the deck's 0.25 m grid under 0.10) and of #171 (the corridor's 1 m grid under 0.15) hold.
+
+**Cost.** On aleph's RX 9060 XT, 1920 × 1080 at 2/3 render scale, a warm-up and 5 interleaved rounds against main `dfbefe695`: the volume's GPU passes take −0.031, +0.060 and −0.033 ms on the deck, cabin and crowd. The capture saves 0.03 to 0.04 ms (the faces' atomics), and the plane visibility and sweep prep cost up to 0.07 and 0.05 ms more in the cabin. ARCHITECTURE.md holds the per-step table.
+
+**Storage.** The volume's buffer grows from 55,615,328 to 57,298,208 bytes. The rest cache falls from 27,320,508 to 15,203,772 bytes, because a slot keeps only its bins and the rest group's looks, 1,080 bytes.
+
+**Pictures.** The stills, crops, blind maps and clips are on `research/issue-171-replay` in [`docs/research/issue-171`](https://github.com/alexispurslane/tertius/tree/research/issue-171-replay/docs/research/issue-171). Main `dfbefe695` is on the left, at each scene's settled exposure on main.
+
+| Scene | Pixels changed by more than 8 of 255 | Largest change | Mean luma, main to #171 | Hard edges of the blind map |
+|---|---:|---:|---|---:|
+| Cabin | 0.00% | 23 | 92.08 to 92.22 | 1623 on both |
+| Cockpit | 0.64% | 67 | 113.07 to 113.01 | 1706 on both |
+| Deck | 0.00% | 2 | 100.57 to 100.57 | 0 on both |
+| Seat | 0.01% | 24 | 88.81 to 88.86 | 2675 on both |
+
+- The blind weight maps equal main's in every pixel, so #177's slivers do not change.
+- In the cockpit, the right wall's foot and a pillar's edge are a little brighter, and a faint yellow wash lies on the floor near the yellow stripe. The changes are soft.
+- The closed box with a red lamp inside, seen from outside: the largest light outside, as a share of the lit level, is 0.001693, 0.001874 and 0.009397 on the 0.25, 0.5 and 1 m grids, against main's 0.001697, 0.001881 and 0.00943. The pictures stay black outside at 10x gain.
+- The walk down the cockpit corridor (180 frames): the frame-to-frame jumps equal main's. The largest excess over main is 0.11% of pixels, so the branch adds no pop. Near the walk's end, the floor around the walking figure is brighter and yellower. At frame 163, 10.3% of pixels change, by (13.3, 13.6, 4.4) on average. The yellow fill inside the figure's shadow ends at a sharp diagonal line from the right foot, which is the leg's shadow from the bounce source. Main has the same fill and the same line, dimmer (`walk-163-shadow-gain4.png`). With the movers' light set to 0, the branch's frame does not change, so the fill comes from planes at rest.
+- The mover passing a lit wall (240 frames): 0.002% of pixels change on average, and the frame-to-frame jumps equal main's.
+
+**Hardening.** The changed lines are covered 44 of 44, and their branches 9 of 10. The one partial branch is the failure path of the rest cache's invariant check, which only a broken invariant reaches. All 11 mutants of the changed lines are killed.
+
 ## Rest cache of the capture (#151)
 
 This section is the design of [#151](https://github.com/alexispurslane/tertius/issues/151). The build starts after #129, #137 and #134 merge. The research tree was a local worktree of `t3/cell-center-light-field` at 41ea054bd with switches that the build does not keep.
