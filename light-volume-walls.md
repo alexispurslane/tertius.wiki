@@ -773,6 +773,28 @@ Stills at the scenes' own settled exposures (deck −3.138 stops, cabin −0.049
 
 **Not changed.** The bounce gather (`volume_bounce.comp`) still reads by its own level's lines.
 
+## Two masks per plane (#155, #156, decided 2026-12-08)
+
+**Decision (orchestrator for the user, 2026-12-08):** a plane keeps two 4 × 4 masks. The walks that build the light field read the touch mask. The per-pixel read reads the center mask. PR [#166](https://github.com/alexispurslane/tertius/pull/166) builds it.
+
+**The fault.** A plane's mask had a bit for every column that the surface touched. The read blocked a line where that mask's bilinear cover was at least 1/4, so its contour ran a quarter column past every touched column. Beside a curved or slanted surface, the plane then blocked open air: a hard black patch on the seat back beside the seated person (#155) and a dark wedge under the cabin's roof frame (#156).
+
+**The model.**
+
+- The **touch mask** has a bit for every column that the surface touches. The capture ORs it as before, and the restriction ORs each 2 × 2 block into one parent bit.
+- The **center mask** has a bit for every column whose center the surface covers. The restriction sets a parent's bit when at least 2 of the 4 child bits are set.
+- The **read mask** is the center bits plus the touch bits that no center bit lies beside. So a thin part, which covers no center, still blocks.
+- The read blocks a line where the read mask's cover is at least 15/32. A center bit's surface ends about half a column past its center, so this contour runs a thirty-second of a column past the surface's edge.
+- Face visibility, the taps, the edge by rays, the finer planes' walk and the field point keep the touch mask. Their lines carry light into the field, and a gap in their mask would leak light into a closed room.
+
+**Why not the center mask everywhere.** A curved surface that folds between two bins inside a cell covers no column center along the fold. With the center mask in every walk, 45 of 2,048 segments passed through a closed sphere. Two attempts to close the folds brought back the false blocks beside a capsule. In the read alone, the folds let 26 of 2,048 segments through the sphere, and the test pins that as a known limit.
+
+**The read's cover edge.** A sweep from 1/4 to 1/2 measured the closed box's red, the wall's end and the blind pixels of the cabin, the seat and the cockpit. At 1/2 the box let 0.0039 of its inside light out at its corners. At every lower edge it kept 0.0006895. 15/32 is the lowest edge whose blind pixels stay within 0.05 percentage points of those at 1/2.
+
+**Storage.** The center masks take a new array, `volume.planeCenters`, 16 bits per plane, 168,288 bytes. The rest cache copies the bins' words, which hold both masks, so it does not grow.
+
+**Cost.** On aleph at 2/3 render scale against main 14adb389c: +0.017 ms on the deck, +0.034 ms in the cabin and +0.018 ms in the crowd, each within the runs' noise.
+
 ## Rest cache of the capture (#151)
 
 This section is the design of [#151](https://github.com/alexispurslane/tertius/issues/151). The build starts after #129, #137 and #134 merge. The research tree was a local worktree of `t3/cell-center-light-field` at 41ea054bd with switches that the build does not keep.
