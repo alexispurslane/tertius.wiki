@@ -900,6 +900,72 @@ The tilted plate step is the largest step, between places 4 mm apart, of the par
 - A small speckled streak at the top of a roof beam (89 pixels with part of the blind weight, 15 hard edges, where main had a 19-pixel sliver with 12). Neighbor pixels find different facing planes, at 2.0 cm and at 4.5 cm, because the search's cover test at the center mask's edge (15/32) is a hard switch. A start then lies in the found plane's slab or not. The search's cover test is the next hard switch to smooth.
 - A straight-sided dark wedge behind a walking person's right foot. Only the 1 m grid reads there, from a start 25 cm up. Its lines to the upper corners cross the 1 m cells' planes of the legs, 23 to 35 cm up, and those masks' cover changes between neighbors (the own seen part 0.25 against 0.57). It is not a contact shadow of the foot.
 
+#181 took both: see the next section.
+
+## The start at a grazing plane and the read's penumbra (#181, decided 2026-12-09)
+
+**Decision (the renderer line's lead, 2026-12-09):** two changes take the last hard shapes that the slab left. The gap search keeps the start in front of a plane that leans over the place at a grazing angle. The read lets a line past a plane's edge by a penumbra, because a corner stands for the light of a whole cell. PR [#182](https://github.com/alexispurslane/tertius/pull/182) builds both.
+
+**Terms.**
+
+- *den* = the dot product of a plane's normal and the place's normal. It is below 0 for a plane that faces the place, and near 0 for a grazing plane.
+- *Cover* = the bilinear field of a plane's 4 × 4 mask bits at the point where a line crosses the plane ("THE MASK'S COVER" in `volume.glsl`). The *read contour* is cover 15/32, and the *touch contour* is cover 1/4, a quarter column past each set column.
+- *Hard edge* = a pair of neighbor pixels whose blind weights differ by more than 1/2.
+
+**The roof streak was a grazing plane, not the search's cover test.** At the top of a roof beam, the beam's side stands on the roof panel and leans over it by about 6°. So the side lies 8 times farther along the panel's normal than across to it (|den| = 0.11). The search left out every plane within one slab along the normal as the place's own sheet, and the start at the stand-off, 6.4 cm up, lay behind the beam's side. Every line to the corners beyond it crossed the side, and the corner between the panel and the beam read as a dark band.
+
+- The search now leaves a plane out as the own sheet only where its slab's far side along the normal, slab × (1 + 1 / |den|), lies within the finest stand-off, a quarter cell (`ownSheetPlane`). That holds where |den| is at least 1/3. There a start at the stand-off reads the plane as a start at the slab's far side does. #180's ramp becomes `startCap`: the start falls linearly from that far side to the gap's middle.
+- The test takes the finest stand-off for every level. A first form tested each level's own stand-off, 2 and 4 times farther out, and mutation testing found its fault: at a lean of 17°, the search left the face out for the 0.5 m level, whose start then lay inside the block, and its share fell by 0.62 near the foot.
+- The search keeps the other grazing plane that lies nearest the place along its own normal. Where the start lies behind it, the start moves out along that normal onto the plane.
+- `AFloorAtTheFootOfALeaningBlockSeesTheCornersInFrontOfTheBlockUpToTheFoot` walks a floor to the foot of a block that leans over it by 7° and by 17°. Without the move, the 0.5 m level's share fell by 0.61 over the last 3 cm. With it, it falls by 0.07. `AFloorAtTheFootOfALeaningBlockReadsItsCornersSmoothlyWhereTheGapSearchFindsAndLosesTheBlocksFace` bounds the share's step between places 0.15 mm apart: main 0.37, the branch 0.085.
+
+**The wedge was the read's narrow band, times the hand-down.** Behind the walking person's feet, the edge of a 1 m corner's shadow fell on the floor as a straight line: the shadow of the leg's plane, cast from the corner's single field point. The read's band was 0.05 of cover on each side of the read contour, about a tenth of a column, so the share jumped by 0.17 between places 4 mm apart. The hand-down's regularization, seen = min(1, wVis / (0.25 wFront)), multiplies such a step by 4.
+
+- A corner stands for the light of a cell around it. As a place moves, a plane's edge hides that cell by degrees, over a width at the plane of the cell times the crossing's distance from the start over the line's length. Past a few centimeters from the start that width is more than the cover can show, because the cover falls from 1/2 to 0 within half a column outside a surface's edge.
+- So the read's share now falls by a smoothstep from 1 at the touch contour to 0 at 0.05 past the read contour (`planeCoverPass`, "THE PENUMBRA"). `AFloorAFewSpansFromALegReadsTheEdgeOfTheLegsShadowAsAPenumbra`: the largest step falls from 0.17 to 0.074.
+- The penumbra lies outside the binary contour. Where the binary test blocks, the read lets through at most a tenth (`TheSoftReadsPenumbraLiesOutsideTheBinaryTestsContour`). So it adds lost light and no leak: the closed box keeps 0 of 202 inside corners, and the soft walk's leaks through a closed sphere fell from 23 to 12 segments. #156's band of 0.15 on each side leaked, because half of it lay inside the contour.
+
+**Hard edges**, main before #180 (4efb3b2e1), main after it (c11f90f1b) and the branch:
+
+| Crop | 4efb3b2e1 | c11f90f1b | Branch |
+|---|---|---|---|
+| Roof streak (#181's limit: 12) | 12 | 15 | 15 |
+| Behind the right foot, walk frame 163 | 219 | 127 | 102 |
+| Roof crop | 441 | 181 | 138 |
+| Seat crop | 50 | 0 | 0 |
+| Walk shadow crop | 258 | 153 | 128 |
+| Whole cabin still | 1,623 | 832 | 654 |
+| Whole seat still | 2,675 | 1,309 | 1,004 |
+| Whole walk frame 163 | 1,652 | 1,159 | 874 |
+
+The streak's 15 hard edges lie along the crease between the panel and the beam, where the two surfaces meet and the neighbor pixels lie on different surfaces. Its dark band of 5 pixels is gone, and the final image shows no streak in any of the three. The 102 behind the foot lie on the outlines of the foot and the leg.
+
+**Forms that were tried and dropped.**
+
+| Form | What it did | Why it was dropped |
+|---|---|---|
+| A cap on the start that grows with the stand-off | Kept the grazing plane in the gap | The streak rose to 30 hard edges |
+| Grazing planes kept down to −slab / \|den\| | Counted every grazing plane | The cabin got worse: roof 348, seat 1,833 |
+| A cap weighted by the search's cover | Smoothed the search's cover switch | The streak rose to 42 and 49 hard edges |
+| `ownSheetPlane` alone, without the move | Best in every crop but one | The streak rose to 31 hard edges: the dark band |
+| A penumbra that grows with the crossing's distance from the start | The same pictures as the constant band | The leaving light shader went from 192 to 252 vector registers |
+
+**What is left (#183).** A face that leans over the place by more than about 19° (|den| ≥ 1/3) is still left out as the own sheet within one slab, and the start can lie inside the solid behind it: at a lean of 30°, the share falls by 0.45 and 0.57 near the foot. Under a plate tilted 50°, the 1 m level's share steps by 0.45 where the gap passes one slab. Main fails the 7° lean already. #183 holds both cases.
+
+**Occupancy.** The leaving light shader keeps 192 vector registers and 8 waves per SIMD.
+
+**Cost.** `tools/ab-timing` against main `c11f90f1b`, a warm-up and 5 interleaved rounds at 2/3 render scale on aleph (RX 9060 XT), as the change of the light volume passes' medians (the leaving light and the directional light volume):
+
+| Script | Run | Leaving light | Directional light volume | Light volume |
+|---|---|---|---|---|
+| Cabin | First form, run A | +0.016 | −0.008 | +0.008 |
+| Cabin | First form, run B | +0.028 | +0.003 | +0.031 |
+| Cabin | Final head | +0.024 | 0.000 | +0.024 |
+| Deck | Final head | +0.004 | 0.000 | +0.004 |
+| Crowd | First form | +0.005 | +0.001 | +0.006 |
+
+All times are in ms, against a bar of +0.05 ms. The final head differs from the first form only in the own-sheet test's limit, a comparison. A first deck run gave +0.064, but it was noisy: one main run took 8.12 ms against about 6.97 ms for the others, and the directional light volume passes, which this branch does not change, all rose. The run on the final head gave +0.004.
+
 ## One plane model (#168)
 
 This section is the design of [#168](https://github.com/alexispurslane/tertius/issues/168). It replaces the light field's transport (the faces' visibility, the 27 taps, the sweep preparations and the sweeps) with one ray per cell, grid and field direction that reads the planes. The research prototype is on the branch `t3/one-plane-model-research` behind switches that the build does not keep. Its pictures and clip are in [`docs/research/one-plane-model/`](https://github.com/alexispurslane/tertius/blob/697da5f0574c29819a215f4c308c975c5979eb3f/docs/research/one-plane-model/README.md) on that branch.
