@@ -795,6 +795,61 @@ Stills at the scenes' own settled exposures (deck −3.138 stops, cabin −0.049
 
 **Cost.** On aleph at 2/3 render scale against main 14adb389c: +0.017 ms on the deck, +0.034 ms in the cabin and +0.018 ms in the crowd, each within the runs' noise.
 
+## The gap start and curved planes (#155, #156, decided 2026-12-09)
+
+**Decision (orchestrator for the user, 2026-12-09):** a level's own line starts halfway into a narrow gap, and the read lets curved planes pass. The cost is over the shared bar of 0.1 ms, and the orchestrator accepted it, because the gap start removes the seat's shards and closes the closed box's leak at every level. PR [#167](https://github.com/alexispurslane/tertius/pull/167) builds it.
+
+**The faults.** After the two masks, two faults stayed:
+
+- Black shards on the seat back beside the seated person. In a fixed box of 240 × 187 pixels of the seat's blind map around the person (the shard box), main had 711 blind pixels with 618 hard edges.
+- A leak into a closed box on a floor. The box's bottom wall sits 6 cm above the floor. A level's own stand-off is a quarter of the level's cell, 12.5 cm in the 0.5 m grid, so a floor place's line started inside the box. On main, 43 lines of the 0.5 m and 1 m grids from the floor took a share from field points inside the box.
+
+**The start.** A level's own line starts at `p + min(standOff, gap / 2) * n`. In this formula:
+
+- `standOff` is a quarter of the start grid's cell plus the capture inset.
+- `n` is the geometric normal of the place `p`.
+- `gap` is the distance along `n` to the nearest plane that faces back toward `p`, up to two stand-offs.
+
+The gap search walks the cells along `n` with a DDA, at most 8 cells. It skips the place's own sheet: planes nearer than 1/32 cell. It counts a plane only where the plane's center mask covers the crossing at the read's cover edge of 15/32. The search reads the 0.25 m grid when `p` lies inside that grid's box, and the start grid otherwise.
+
+**The own line through the gap.** A start halfway into the gap stays out of the box, but the line from there still crosses the box's bottom. The 0.5 m and 1 m grids can miss that wall: their cells can drop it, or their plane can lie on the wrong side of the start. So when the search found a gap and the line's level is coarser than the searched grid, the line meets two sets of planes:
+
+1. Its own level's planes over the whole line.
+2. The searched grid's planes over the part of the line that rises through the gap, up to the height `gap`.
+
+Without the second piece, 7 lines still passed. With it, 0 pass at every level (`TheFloorUnderAClosedBoxTakesNoShareFromTheFieldPointsInsideIt`).
+
+**Curved planes.** A plane is the flat fit of a bin's surfaces in one cell. Where those surfaces curve inside the cell, the flat plane blocks open air beside them. The reduce pass now stores each plane's bend: 1 minus the bin's flatness, in steps of 1/30, in bits 28 to 31 of the plane's first word. The flatness is the length of the bin's summed area times normal over its area. The read blocks by `block = clamp(1 - bend / (1 - 0.8), 0, 1)`: a flat plane blocks fully, and a plane of flatness 0.8 or less does not block in the read. The walks that build the field keep every plane. A sweep of the flatness edge took the shard box from 706 to 41 blind pixels at 0.8. A wider soft band of 0.15 at the cover edge was rejected: it let 0.0047 of the closed box's red out.
+
+**Results.** Blind pixels on main and with #167. A hard edge is a pair of neighbor pixels whose blindness differs by more than 1/2.
+
+| Scene | Blind pixels on main | Blind pixels with #167 |
+|---|---|---|
+| Seat (whole frame) | 0.54%, 3,588 hard edges | 0.39%, 2,675 hard edges |
+| Shard box | 711, 618 hard edges | 41, 80 hard edges |
+| Cabin | 0.40% | 0.38% |
+| Cockpit | 0.86% | 0.65% |
+
+The guards hold: all 522 light-volume tests pass, the closed sphere still lets 26 of 2,048 segments through in the read, and the closed box keeps its red at 0.0006895 in every cell.
+
+**Cost.** Leaving light pass, on aleph's RX 9060 XT at 2/3 render scale, against main:
+
+| Scene | Main | #167 | Difference |
+|---|---|---|---|
+| Cabin | 1.332 ms | 1.504 ms | +0.172 ms |
+| Deck | 0.535 ms | 0.573 ms | +0.038 ms |
+| Crowd | 0.394 ms | 0.426 ms | +0.032 ms |
+
+The cabin's frame stays near 8.0 ms, inside the budget of 8.6 ms.
+
+**Occupancy.** The leaving light shader holds 192 vector registers, 8 waves per SIMD, on main and with #167. Each of these three changes took it to 252 registers and 6 waves, at +0.46 to 0.56 ms on the cabin:
+
+1. A search grid named by the finest grid that holds the place, in place of the one-box test of the 0.25 m grid.
+2. A second call site of the line's piece walk, in place of one call site in a loop over the pieces.
+3. Any search state carried through the receive loop, even one float.
+
+A later change to the start must check the register count with `RADV_DEBUG=shaderstats` before it is timed.
+
 ## One plane model (#168)
 
 This section is the design of [#168](https://github.com/alexispurslane/tertius/issues/168). It replaces the light field's transport (the faces' visibility, the 27 taps, the sweep preparations and the sweeps) with one ray per cell, grid and field direction that reads the planes. The research prototype is on the branch `t3/one-plane-model-research` behind switches that the build does not keep. Its pictures and clip are in [`docs/research/one-plane-model/`](https://github.com/alexispurslane/tertius/blob/697da5f0574c29819a215f4c308c975c5979eb3f/docs/research/one-plane-model/README.md) on that branch.
