@@ -938,7 +938,7 @@ The tilted plate step is the largest step, between places 4 mm apart, of the par
 | Whole seat still | 2,675 | 1,309 | 1,004 |
 | Whole walk frame 163 | 1,652 | 1,159 | 874 |
 
-The streak's 15 hard edges lie along the crease between the panel and the beam, where the two surfaces meet and the neighbor pixels lie on different surfaces. Its dark band of 5 pixels is gone, and the final image shows no streak in any of the three. The 102 behind the foot lie on the outlines of the foot and the leg.
+The streak's blind weight is now a band about 4 pixels wide of half-blind pixels along the crease between the panel and the beam, the corner's contact shadow, and its 15 hard edges lie on that band's border. Without the start's move the band was darker, with 31 hard edges. The final image shows no streak in any of the three. The 102 behind the foot lie on the outlines of the foot and the leg.
 
 **Forms that were tried and dropped.**
 
