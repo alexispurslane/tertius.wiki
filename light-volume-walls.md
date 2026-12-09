@@ -834,7 +834,7 @@ flowchart LR
 2. **The reduce pass** writes the planes, each plane's cover and each cell's field point.
 3. **The shading pass** lights each light place with the lamps and their shadow maps per group.
 4. **The trace** writes one hit word per field entry: the hit's cell and slot, "blocked", or "sky". A ray that leaves the outer grid hits the sky.
-5. **The fetch** turns the hit words into the field: for a hit, cover × the hit's radiance of bounce 0 (glow plus paint × lamp light) with transmission 0; for a blocked ray, no light and transmission 0; for the sky, no light and transmission 1, which the read turns into the environment map's light in that direction.
+5. **The fetch** turns the hit words into the field. A hit gives cover × the hit's radiance of bounce 0 (glow plus paint × lamp light) with transmission 0. A blocked ray gives no light and transmission 0. The sky gives no light and transmission 1, which the read turns into the environment map's light in that direction.
 6. **The filter and the read** do not change. Bounce 1: the bounce gather lights the faces from the bounce-0 lobes, and a second fetch of the same hit words writes the field of bounce 1. The trace runs once per frame.
 
 Who owns what: the reduce pass owns the planes and covers, the trace owns the hit words, the fetch owns the field. The hit words do not depend on light, so one trace serves both bounces.
@@ -870,9 +870,9 @@ All on aleph, RX 9060 XT, Linux. Stills at each scene's own settled exposure aga
 | Scene | Change > 8 | Brighter | Mean luma, main → trace | Where |
 |---|---:|---:|---|---|
 | Deck | 0.00% | 0.00% | 100.57 → 100.16 | no visible change |
-| Cabin | 21.16% | 19.10% | 91.97 → 95.53 | floor and walls a little brighter in soft blotches; the seat front a little darker |
-| Seat | 22.15% | 20.02% | 88.64 → 92.33 | as the cabin; the seat back behind the helmet darker |
-| Cockpit | 21.86% | 8.81% | 112.41 → 111.50 | right wall brighter; ceiling and console darker |
+| Cabin | 21.16% | 19.10% | 91.97 → 95.53 | floor and walls a little brighter in soft blotches, the seat front a little darker |
+| Seat | 22.15% | 20.02% | 88.64 → 92.33 | as the cabin, and the seat back behind the helmet darker |
+| Cockpit | 21.86% | 8.81% | 112.41 → 111.50 | right wall brighter, ceiling and console darker |
 
 No change has the shape of a leak: no light on the far side of a wall, no hard edge along a cell. The black shard behind the seated person's helmet is the same in main and in the trace, so it belongs to the pixel read. The roof frame's crop shows no new fault.
 
@@ -905,7 +905,7 @@ The build frees the faces' visibility masks (0.34 MB), the taps (3.03 MB, of whi
 ### Prior art, and how its situation differs
 
 - **DDGI** (Majercik et al., "Dynamic Diffuse Global Illumination with Ray-Traced Irradiance Fields", 2019). Probes on a grid cast a few hundred rays each per frame with hardware ray tracing against triangles, shade each hit with direct light and the last frame's probes, and blend into the probes over many frames with a hysteresis near 0.97. Visibility uses a per-probe depth moment test. It needs ray-tracing hardware, and the temporal blend hides the noise of its random ray rotation. Ours has no ray-tracing hardware and no temporal blend, so it uses 32 fixed directions against a coarse plane model, which needs no blend because the same ray hits the same plane every frame. The light place (decision 5) is the price of shading at a cached place instead of at the hit, as DDGI does.
-- **Lumen's surface cache** (Wright et al., SIGGRAPH 2022). Cards capture a mesh's material from a few orthographic views and hold its lighting at texel resolution; rays against signed distance fields read the cards, and screen probes with heavy temporal filtering gather the light. Our planes play the cards' part at cell scale with one light record each. The closed-box fault is a card resolution fault: one record spans a wall. Lumen answers with more texels. A light record per mask column (16 per plane) is our form of that, if decision 5's lost light ever shows.
+- **Lumen's surface cache** (Wright et al., SIGGRAPH 2022). Cards capture a mesh's material from a few orthographic views and hold its lighting at texel resolution. Rays against signed distance fields read the cards, and screen probes with heavy temporal filtering gather the light. Our planes play the cards' part at cell scale with one light record each. The closed-box fault is a card resolution fault: one record spans a wall. Lumen answers with more texels. A light record per mask column (16 per plane) is our form of that, if decision 5's lost light ever shows.
 - **Light propagation volumes** (Kaplanyan and Dachsbacher, 2010). The sweeps are of this family: they move light cell to cell along fixed directions, which blurs it sideways and leaks it through thin walls that fall between taps. The trace drops propagation: every field entry reads its light from the plane that its ray hits.
 
 ### Risks
@@ -917,7 +917,7 @@ The build frees the faces' visibility masks (0.34 MB), the taps (3.03 MB, of whi
 
 ### Build plan
 
-1. **The trace on today's face light.** The trace, the hit's light place and the fetch replace the faces' visibility, the taps, the preparations and the sweeps. Tests first: a closed box stays dark from outside on every grid; a thin sheet lit from one side; a panel's light is area-exact by its cover; the sky's transmission at the outer grid's edge; and a small glowing panel that moves across cell borders, measured for pops against main, which the research did not test. Removes `volume_vis.comp`, `volume_source*.comp`, `volume_prep.comp`, `volume_sweep.comp` and their memory.
+1. **The trace on today's face light.** The trace, the hit's light place and the fetch replace the faces' visibility, the taps, the preparations and the sweeps. Tests first: a closed box stays dark from outside on every grid, a thin sheet lit from one side, a panel's light is area-exact by its cover, the sky's transmission at the outer grid's edge, and a small glowing panel that moves across cell borders, measured for pops against main, which the research did not test. Removes `volume_vis.comp`, `volume_source*.comp`, `volume_prep.comp`, `volume_sweep.comp` and their memory.
 2. **The look per bin.** The look's capture at weight 1 where no finer grid holds a sample, the plane's look in the reduce pass, and the rest cache's slot holds the look per bin in place of the face words. The share hand-over, the band jobs and the look's restriction go.
 3. **Plane lighting per group.** The shading pass lights each plane at its own place, per group, and the bounce gather lights each plane. The faces go, with their records, and `ARCHITECTURE.md` changes to the one plane model.
 4. **Later, as a cost step:** a hit cache for rays that meet only surfaces at rest.
