@@ -1,6 +1,6 @@
 # Scene environment map
 
-**Planned change (2026-12-09, epic #111).** The capture will draw two stores, the far fragments first and then all fragments, and the light volume will take the far store's light at its outer border. See [near-and-far-light](near-and-far-light).
+**Change in progress (2026-12-09, epic #111).** The capture of the camera's frame's map draws two stores, the far fragments first and then all fragments (#190, "The two stores of the camera's frame's map" below). The light volume will take the far store's light at its outer border (#191). See [near-and-far-light](near-and-far-light).
 
 Ticket: `ter-nl5u`, a member of the rendering upgrade epic (`ter-sglu`, [rendering-upgrade.md](rendering-upgrade)). The user chose the design on 2026-10-25, in the ticket's last note, and answered this doc's two open points on the same day (decisions 12 and 13). This doc fills in the details.
 
@@ -139,6 +139,37 @@ A lamp's panel, which glows on the entity that holds the lamp's light, is dark i
 ### The three depth ranges in a face
 
 A face draws the far, middle and near ranges in that order into one RGBA16F color target and one D32 depth target of W × W, as the G-buffer pass does. Each range begins a rendering that loads the color, clears the depth to `DepthRanges.ClearDepth(range)`, and draws the face's opaque commands of that range with the range's projection. So a nearer range overwrites a farther one, the overlap of 1 % at each boundary hides nothing, and an object that straddles a boundary draws in both ranges. A face sorts its instances by their depth along its own forward axis, `DepthRanges.OpaqueMask(q · forward, radius)`, not the main view's.
+
+### The two stores of the camera's frame's map
+
+Added by #190 (2026-12-09), for epic #111. The design is on the page near-and-far-light.
+
+The light volume's box is the box of its outer grid: 18 cells of 1 m on each axis around the eye. While the light volume is on, each face of the camera's frame's map writes two stores:
+
+- The far store: the eye-independent light of the fragments outside the box, and the sky where no such fragment lies. It is one cube, `EnvironmentMap.FarLight`, of W texels a side and one level. It shows what lies behind a near surface, so a border cell of the light volume behind a near wall can take the light from behind that wall (#191).
+- The full store: the radiance map and the eye-independent light cube, as before. Rough reflections and every pixel outside the volume's read read it.
+
+A face of that map draws its near range twice into one surface record:
+
+1. The far and middle ranges draw as before. The near range draws only the fragments outside the box.
+2. The far light pass lights that record into the far store's face.
+3. The near range draws again as before, with its depth cleared, over the same record.
+4. The full light pass lights the record into the full store, as before.
+
+Every texel that step 1 writes holds a fragment of the near range, so step 3 writes it again with the nearest fragment of the near range. So the record after step 3 is the record without step 1, and the full store is the map of before the split. A fragment chooses its side by its own place, so a mesh that crosses the box, such as the yard's ground, draws only its outside part in step 1. A cut of the near texels by distance would give no light behind a near wall, so the far store needs its own light pass.
+
+The faces of every other map, and every face without the light volume, draw once, as before. The far store's faces are drawn with the camera's frame's map's faces, so they are as old as those. The far store records no box: the box snaps by 1 m with the camera, and a reader that needs the box that a face was drawn with records it then.
+
+The cost, measured on aleph (RX 9060 XT, RADV) at 2/3 render scale against main, as the median GPU frame time of 5 interleaved rounds after a warm-up, at the default of one face per frame and W = 128:
+
+| Script | main (ms) | #190 (ms) | Change (ms) | Environment faces pass (ms) |
+|---|---:|---:|---:|---|
+| Cabin | 8.030 | 8.074 | +0.044 | 0.152 to 0.151 |
+| Deck | 6.944 | 6.995 | +0.051 | 0.109 to 0.160 |
+| Crowd | 7.099 | 7.110 | +0.011 | 0.036 to 0.062 |
+
+Each frame time lies within the noise of the five rounds. The cost is the first rendering of the near range: its geometry, and the clip pipeline, which discards and so tests depth late. The cabin draws the camera's frame's map's face in one frame of four, so its mean shows no cost. A far store of W / 4 texels a side cost the same as one of W, so the far store has the face's size. The first version kept the depth of step 1 and drew only the fragments inside the box in step 3: the same record, because the box is convex and holds the eye, but neither the kept depth nor the inside clip changed a texel. A later step can split the instances against the box on the CPU, so that each rendering draws only the instances that reach its side.
+
 
 ### How a face is lit
 
