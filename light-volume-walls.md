@@ -810,7 +810,7 @@ Stills at the scenes' own settled exposures (deck −3.138 stops, cabin −0.049
 - `n` is the geometric normal of the place `p`.
 - `gap` is the distance along `n` to the nearest plane that faces back toward `p`, up to two stand-offs.
 
-The gap search walks the cells along `n` with a DDA, at most 8 cells. It skips the place's own sheet: planes nearer than 1/32 cell. It counts a plane only where the plane's center mask covers the crossing at the read's cover edge of 15/32. The search reads the 0.25 m grid when `p` lies inside that grid's box, and the start grid otherwise.
+The gap search walks the cells along `n` with a DDA, at most 8 cells. It skips the place's own sheet: planes nearer than 1/32 cell (since #180, planes within one slab, 1/16 cell: see "The read's slab"). It counts a plane only where the plane's center mask covers the crossing at the read's cover edge of 15/32. The search reads the 0.25 m grid when `p` lies inside that grid's box, and the start grid otherwise.
 
 **The own line through the gap.** A start halfway into the gap stays out of the box, but the line from there still crosses the box's bottom. The 0.5 m and 1 m grids can miss that wall: their cells can drop it, or their plane can lie on the wrong side of the start. So when the search found a gap and the line's level is coarser than the searched grid, the line meets two sets of planes:
 
@@ -849,6 +849,56 @@ The cabin's frame stays near 8.0 ms, inside the budget of 8.6 ms.
 3. Any search state carried through the receive loop, even one float.
 
 A later change to the start must check the register count with `RADV_DEBUG=shaderstats` before it is timed.
+
+## The read's slab (#177, #179, decided 2026-12-09)
+
+**Decision (orchestrator for the user, 2026-12-09):** the per-pixel read gives each plane a slab behind it, one depth for every plane, found by a binary search from 1/32 to 1/8 cell. The slab applies to the read only. The light field's walks keep the hard plane. PR [#180](https://github.com/alexispurslane/tertius/pull/180) builds it.
+
+**The faults.** A fitted plane stands off its surfaces by its fit error. A place's lines start near the place, and as the place moves from pixel to pixel, the start moves through such a plane. A hard plane then switches the corners beyond it on and off between neighbor pixels:
+
+- #177: hard blind slivers on the cabin's roof beams. A coarse cell's plane of a two-sided sheet's back side stood 1.9 to 5.2 cm in front of the beams, tilted 11°. The gap search found it in one pixel and not in the next, and the start jumped from the stand-off to the gap's middle.
+- #179: the bounce fill in a walking person's shadow ended at a sharp line. The 1 m cell's plane of the legs ran down to the floor beside the feet, and the floor's starts on its two sides read different corners.
+
+**The slab.** Each plane has a slab behind it, `PlaneSlab` = 1/16 cell of the grid that the start's search reads deep: 1.6 cm on the 0.25 m grid.
+
+- A line that crosses the plane blocks there as at a plane.
+- A line that starts in the slab blocks by the part of the slab between its start and the slab's far side, whichever way it runs. So its block falls from whole to none as its start moves from the plane to the slab's far side.
+- A line that starts in front of a plane blocks whole, as before.
+- A line's end, at a corner's field point, meets the plane alone, and so does a piece of a line that starts at a grid's box.
+
+**The start.** The gap search leaves out the planes within one slab of the place (this replaces the own sheet's depth of 1/32 cell). Where the gap lies between one and two slabs, the start lies 3 slabs minus the gap off the place. So at a gap of one slab, the start lies at the far side of the found plane's slab, at one and a half slabs it lies on the plane, and from two slabs on it lies at the gap's middle, as before. The read changes smoothly where the search finds or loses a surface.
+
+**Why the read only.** The read is where a start moves continuously across a plane. The light field's walks run between cell centers, field points and starts 0.02 cell off a plane, which no place's move carries through a plane. A part of a slab that let light pass would leak it into the field.
+
+**Why the search grid's depth.** The level's own line takes the slab of the search grid, not of its own level. A slab of 1/16 of the 0.5 m cell, 3.1 cm, held the start under the closed box, 2.5 cm in front of the box's bottom, and let 0.078 of an inside corner through. The handed-down line takes 1/16 cell of the grid that holds its start, which is the search grid.
+
+**The depth.** Hard edges of the blind weight (neighbor pixels whose blind weights differ by more than 1/2), at each step of the search, with the guards:
+
+| Depth (cells) | Roof crop | Seat crop | Walk shadow crop | Closed box | Tilted plate step | Sphere soft leaks |
+|---|---|---|---|---|---|---|
+| Main | 441 | 50 | 258 | 0 of 202 | 1.0 | 26 |
+| 1/32 | 331 | 15 | 175 | 0 of 202 | 1.0 | 23 |
+| 3/64 | 222 | 0 | 162 | 0 of 202 | 0.96 | 23 |
+| 1/16 | 181 | 0 | 153 | 0 of 202 | 0.053 | 23 |
+| 3/32 | 192 | 3 | 141 | leaks | 0.18 | 21 |
+| 1/8 | 197 | 22 | 123 | leaks | 0.11 | 19 |
+
+The tilted plate step is the largest step, between places 4 mm apart, of the part of a level's weight that the read sees on a floor under a plate whose gap grows from 0.2 to 4.2 cm (`LightVolumePlaneSlabTests`). From 3/32 cell (2.3 cm), a start beside the closed box's 2 cm wall reached past the slab of the wall's inner face. So the closed walls' thickness bounds the depth from above, and the search's jump bounds it from below. 1/16 is the only step that keeps every guard, and it gives the roof crop its fewest hard edges. The capsule test blocks 0 open-air lines at every step.
+
+**A depth per plane** would follow the spread of a bin's surfaces along its normal. The bins hold no such spread: they sum area, area times normal and area times place, and the bend measures the spread of the normals. The roof's fault is a two-sided sheet whose faces share a normal and lie at two offsets, which the bend cannot see. A spread would need the 6 words of the second moments in every bin and a new word per plane, because the plane's two words are full. One depth cleared every crop, so the planes keep one.
+
+**Pinned count.** The open-air roof frame's blocked lines at seed 12 grew from 43 to 52 (pin 50 to 60): a line that starts in the slab behind a plane that its fit moved off the frame blocks in part.
+
+**Occupancy.** The leaving light shader keeps 192 vector registers and 8 waves per SIMD. A slab per place on every line, the handed-down line's included, took it to 252 registers and 6 waves. So only the level's own line takes a per-place depth.
+
+**Cost.** `tools/ab-timing` against main, a warm-up and 5 interleaved rounds at 2/3 render scale on aleph (RX 9060 XT), by the median of the light volume passes (the leaving light and the directional light volume): the cabin +0.058, +0.093 and +0.081 ms in three runs (main about 3.10 ms), the crowd +0.016 ms, the deck within the noise. A tree with the slab at 0 times as main, so the cost is the slab in the read's walk. The orchestrator accepted up to +0.10 ms on the cabin for this result.
+
+**A form that was tried and dropped.** A form that computes the start's distance to each plane once, and meets the plane only where the start lies in its slab or the line crosses it, keeps 192 registers. But it drops the slab's meets in the cells after the start's cell, so it changed 7,307 to 39,164 pixels per frame, and it timed +0.134 ms on the cabin against +0.081 ms for the built form in the same run, probably because fewer lines block and end their walk early. The built form stays.
+
+**What the slab leaves.** Two hard shapes remain, and neither is a start that crosses a plane:
+
+- A small speckled streak at the top of a roof beam (89 pixels with part of the blind weight, 15 hard edges, where main had a 19-pixel sliver with 12). Neighbor pixels find different facing planes, at 2.0 cm and at 4.5 cm, because the search's cover test at the center mask's edge (15/32) is a hard switch. A start then lies in the found plane's slab or not. The search's cover test is the next hard switch to smooth.
+- A straight-sided dark wedge behind a walking person's right foot. Only the 1 m grid reads there, from a start 25 cm up. Its lines to the upper corners cross the 1 m cells' planes of the legs, 23 to 35 cm up, and those masks' cover changes between neighbors (the own seen part 0.25 against 0.57). It is not a contact shadow of the foot.
 
 ## One plane model (#168)
 
