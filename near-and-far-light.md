@@ -15,9 +15,9 @@ The light volume gives a pixel inside its box all of the pixel's diffuse light: 
 - **Far store.** The full store's eye-independent light (diffuse reflection and glow), black in each texel where the eye's first surface lies inside the volume's box. It holds only light from outside the box that the eye sees with nothing in the box in front of it.
 - **Full store.** The map's store that holds every fragment, with highlights. It is today's map.
 
-## Today
+## Before #191
 
-The border input is no light with a transmission of 1 (`volume.glsl`):
+The border input was no light with a transmission of 1 (`volume.glsl`):
 
 ```glsl
 vec4 parentOutgoing(ivec3 c, int level, int direction)
@@ -29,7 +29,7 @@ vec4 parentOutgoing(ivec3 c, int level, int direction)
 
 where `c` is a cell's coordinates in its grid, `level` is the grid (0 is the 0.25 m grid, 2 is the 1 m grid), and `direction` is one of the 32 directions.
 
-A pixel inside the box adds the map's irradiance times one transmission number at its normal (`volume_receive.glsl`):
+A pixel inside the box added the map's irradiance times one transmission number at its normal (`volume_receive.glsl`):
 
 ```glsl
     diffuse = clamp(d.a, 0.0, 1.0) * diffuse + factors.diffuse * max(d.rgb, vec3(0));
@@ -65,6 +65,23 @@ Two faults follow:
 - The planes bounce far light. Today the field holds none, so the volume misses the sky's bounce. That can be one cause of #111's gap: at full gray share, the volume gave about a third of the map's near light outdoors.
 - The far part of the hand-over is continuous: a border cell takes the far light that a pixel just outside the box reads from the map.
 
+## Built in #191
+
+Who gives each surface its diffuse light:
+
+| Surface | Its diffuse light |
+|---|---|
+| Inside the read's reach, up to 6.5 m from the camera on the axis where the surface lies farthest | The field alone: the planes' light, and the far light that enters at the outer border |
+| In the hand-over band, 6.5 to 7.5 m | The field for the weight that its levels read, and the map's irradiance for the weight that no level reads |
+| Past the read's reach, beyond 7.5 m | The map's irradiance from the full store |
+| Any surface, while the border is dark (no environment map, or before the far store's first face) | The field, plus the map by the field's transmission, as before #191 |
+
+- **The border.** `volume_border.comp` sums the far store over each direction's cone, the directions whose nearest source in the octant is that direction, and gives the mean with a transmission of 1 to the border cells along it. Each texel goes into the cone of its own direction.
+- **The cones.** Each direction holds its cone's mean radiance, so the filter weighs it by its cone's solid angle times the cosine of its source: 0.3271 sr for a diagonal cone, 0.4146 sr for a tilted one. The weight applies to all light, near and far, because it is right for any light and the filter cannot tell them apart. Under a uniform far light it changes nothing. The 32-cone quadrature still errs where the light lies unevenly in a cone: a band near the horizon gives an upward surface 2.6 to 3.5 times its light (#204).
+- **No fade.** The outer grid's cell share is 1 in every cell. The three exceptions that served the fade went: the rounded pass (`roundedPass`), the outer grid's share on a closed tap (`auth`, `sAuth`) and the edge by rays (`rayLeavesOuterGrid`). Every closed room reads a transmission of 0, and #188's roof tests pass at every share.
+- **The transport's energy rule.** `keep` came back as a rule of the transport, not as an exception. A cell's own planes block their share of the light from upstream, so the light from upstream and the cell's own cover add up to 1. A tap that its line does not pass takes its closers' light over its whole closed share when no way of two steps leads around the occluder (the separated tap). A closed room whose walls glow with L then gives L within 1.1% in every field entry inside it, at 2, 5 and 10 m. The separation test takes a card about one cell wide or wider for a wall, and light wraps around a wall's end: behind it, 0.09 to 0.115 of the light in front, against 0.
+- **Gray bounce.** Every surface keeps its whole bounce: the 2% gray restraint went, because the map no longer adds the near light on top of the planes'.
+
 ## Results of the measurement (#189)
 
 The report is in `docs/research/issue-189/` (PR #192). Its prototype took the current map, clipped to outside the box, as the border input.
@@ -78,10 +95,11 @@ The report is in `docs/research/issue-189/` (PR #192). Its prototype took the cu
 
 1. The seam. The 1.33× was a ratio of tone-mapped lumas, not a fault of the border's normalization: with a uniform sky, each border direction is within 1% and the field within about 0.1% of the map's irradiance. Two real effects remain. The 32 directions are cones of about 0.4 sr, so a grazing rim loses about 8% of the sky's radiance (accepted). The capture lit surfaces with no sky light, so a sunlit gray wall lost 45% when it moved from its planes into the store. #191 adds the surroundings term.
 2. Parallax at the border. The mask still gives every border cell of a face the value from the eye's point. A border cell in a closed room that straddles the box's face, on the side where the eye sees sky through an opening, can get sky light that it cannot see. #191 measures this case with a scene test.
-3. Steps at grid snaps: the prototype's walls stepped by up to 10.2 levels at a snap, against 6.0 on main (#191).
-4. #91 still fails in the prototype: the hallway's walls −39 and the orbit cabin's floor −11 between an outer grid of 18 and 22 cells (#191).
-5. Specular counted twice: with far light in the field, the volume's glossy lobe holds far light too, so #112 must not add the map's specular light on top of it.
-6. Cost: the untuned prototype's light volume pass cost 0.30 to 0.37 ms more. The border's 32 values can be computed once per frame, and the four removed exceptions save some time.
+3. Steps at grid snaps. The prototype's walls stepped by up to 10.2 levels at a snap, against 6.0 on main. With #191 the walk still steps more than main: up to 10.0 levels on the end walls (main 8.7), 7.1 on the side walls (main 2.4) and 5.5 on the floor (main 1.1). The steps follow the 1 m grid's snap alone: every border cell of the outer grid changes at once there, since the fade went (`docs/research/issue-191/snap-steps/`).
+4. #91. With #191 the walls of #91's still change by +1.2 and +1.3 levels between an outer grid of 18 and 22 cells, against −39 on main. Of that, −0.7 is the diffuse step at the hand-over band, and +1.9 is the border giving the shell from 9 to 11 m less light than the grid's cells do (`docs/research/issue-191/grid-size.md`).
+5. The specular source. With far light in the field, the volume's glossy lobe holds far light too, so #112 must not add the map's specular light on top of it. On the deck, the broad specular carries 76% of the floor's step at the hand-over band: the field's glossy lobe gives about 0.51 inside the reach and the map's specular 0.72 to 0.74 past it. With the map's specular on both sides, the step across the band falls from ×1.53 to ×1.18 in display-linear luminance. #112's acceptance criterion 5 takes it.
+6. The diffuse step at the hand-over band. On the deck the field gives the floor 0.31 inside the reach and the map 0.39 past it (#191, acceptance criterion 1). The cabin's floor row went to #197: there the map at the eye is 4.6 to 51 times too bright past the reach, and the field follows the map captured at each floor point.
+7. Cost: the untuned prototype's light volume pass cost 0.30 to 0.37 ms more. #191's GPU frame span is below main's on aleph at 2/3 render scale (5-run medians): 6.915 against 7.036 ms on the deck, 7.947 against 8.114 ms in the cabin and 7.056 against 7.120 ms in the crowd. The light volume pass costs 0.040 to 0.095 ms less, and the environment faces 0.026 to 0.054 ms less, because the mask removed the second draw of the near range. The border's 32 values can be computed once per frame, and the four removed exceptions save some time.
 
 ## Order
 

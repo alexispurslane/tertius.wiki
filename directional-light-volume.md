@@ -1,15 +1,16 @@
 # Dynamic diffuse lighting and rough reflections
 
-**Planned change (2026-12-09, epic #111).** The outer grid's border will take the environment map's far light per direction, and a pixel inside the volume's box will take its diffuse light from the volume alone. See [near-and-far-light](near-and-far-light).
+**Since #191 (2026-12-09, epic #111).** The outer grid's border takes the environment map's far light along each of the 32 directions. A pixel inside the read's reach takes its diffuse light from the volume alone, and a pixel past it takes the map's. See [near-and-far-light](near-and-far-light).
 
 On 26 November 2026, the project selected a directional light volume for local diffuse bounce and broad reflections throughout the game. The glossy screen tracer supplies detailed reflections. The decision follows the moving red reflector and moving emissive panels in [issue #18](https://github.com/alexispurslane/tertius/issues/18).
 
 | Surface or region | Source of indirect light |
 |---|---|
-| Opaque or cutout diffuse surface near the camera | Incoming light propagated from live geometry, plus the environment through the remaining open directions |
-| Broad reflection | Directional light from the volume, weighted toward the reflected view direction |
+| Opaque or cutout diffuse surface inside the read's reach (6.5 m on the axis where the surface lies farthest from the camera) | The volume alone: the light of its planes, and the far light that enters at the outer border and the sweeps carry inward (#191) |
+| Diffuse surface in the hand-over band (6.5 to 7.5 m) | The volume for the weight that its levels read, and the map's irradiance for the weight that no level reads |
+| Broad reflection | Directional light from the volume, weighted toward the reflected view direction, inside the read's reach; the map's specular light past it. The two disagree at the hand-over band (#112, acceptance criterion 5) |
 | Glossy reflection | The screen tracer with blue-noise sampling, bright-surface steering, motion-compensated history, volume transmission on off-screen misses, and volume indirect light on on-screen hits. At the default thresholds its share falls from full at roughness 0.40 to zero at 0.50 |
-| Outside the outer grid | The environment lighting already available to the surface |
+| Diffuse surface past the read's reach (7.5 m) | The map's irradiance from its full store, as before #191 |
 
 Three grids have cell widths of 0.25, 0.5 and 1 m. Each receiver uses a reach of 16 cells per axis. The two inner grids store 16 cells per axis. The outer grid stores 18, including one guard cell on every face ([issue #25](https://github.com/alexispurslane/tertius/issues/25)). The grids follow the camera in whole cells aligned with its reference frame.
 
@@ -19,7 +20,7 @@ At 1920 × 1080 on the Linux RTX 2000 Ada, five paired hallway runs measured +0.
 
 Each draw gathers geometry, including surfaces behind the camera. Projected area and orientation determine how much light an occupied cell intercepts. Direct lighting and shadows are shared by similarly oriented surfaces in each group of 4 × 4 × 4 cells. Each cell keeps its own color and emission.
 
-Before transport, both per-surface emission and cell diffuse radiance pass through a saturation-based restraint (`restrainNeutral` in `volume.glsl`). It scales low-saturation sources down to 2% (`smoothstep(0.58, 0.78, saturation)`) and keeps saturated colored sources at full strength. Because the factor depends only on RGB saturation, it preserves hue and stays independent of camera exposure. Emission packs with divisor `4.0` instead of `16.0` so dim colored displays keep precision.
+Before transport, both per-surface emission and cell diffuse radiance pass through a saturation-based restraint (`restrainNeutral` in `volume.glsl`). Until #191 it scaled low-saturation sources down to 2% (`smoothstep(0.58, 0.78, saturation)`) and kept saturated colored sources at full strength. Since #191 the volume owns the near diffuse light, so every surface keeps its whole bounce and the restraint is the identity. Because the factor depends only on RGB saturation, it preserves hue and stays independent of camera exposure. Emission packs with divisor `4.0` instead of `16.0` so dim colored displays keep precision.
 
 Two sweeps propagate light from the lit surfaces and include a further diffuse reflection. When the first sweep lights another surface, the last step samples the upwind neighbor across all three cell faces. Sampling a grazing neighbor in the same layer let sunlight from a thin roof reach the enclosed cabin floor. The grid uses the current scene on the first draw after a cut. It needs no bake, authored enclosure or diffuse ray history. The renderer runs the volume before the screen tracer and enables it by default. The comparison switch is `TERTIUS_LIGHT_VOLUME=0`.
 
