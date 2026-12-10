@@ -1,20 +1,20 @@
 # Dynamic diffuse lighting and rough reflections
 
-**Since #191 (2026-12-09, epic #111).** The outer grid's border takes the environment map's far light along each of the 32 directions. A pixel inside the read's reach takes its diffuse light from the volume alone, and a pixel past it takes the map's. See [near-and-far-light](near-and-far-light).
+**Since #191 (2026-12-09, epic #111).** The outer grid's border takes the environment map's far light along each of the 32 directions. A pixel up to 5 m from the camera takes its diffuse light from the volume alone, and a pixel beyond 8 m takes the map's. See [near-and-far-light](near-and-far-light).
 
 On 26 November 2026, the project selected a directional light volume for local diffuse bounce and broad reflections throughout the game. The glossy screen tracer supplies detailed reflections. The decision follows the moving red reflector and moving emissive panels in [issue #18](https://github.com/alexispurslane/tertius/issues/18).
 
 | Surface or region | Source of indirect light |
 |---|---|
-| Opaque or cutout diffuse surface inside the read's reach (6.5 m on the axis where the surface lies farthest from the camera) | The volume alone: the light of its planes, and the far light that enters at the outer border and the sweeps carry inward (#191) |
-| Diffuse surface in the hand-over band (6.5 to 7.5 m) | The volume for the weight that its levels read, and the map's irradiance for the weight that no level reads |
-| Broad reflection | Directional light from the volume, weighted toward the reflected view direction, inside the read's reach; the map's specular light past it. The two disagree at the hand-over band (#112, acceptance criterion 5) |
+| Opaque or cutout diffuse surface up to 5 m from the camera, on the axis where the surface lies farthest | The volume alone: the light of its planes, and the far light that enters at the outer border and the sweeps carry inward (#191) |
+| Diffuse surface in the map's fade (5 to 8 m) | A mix of the volume and the map's irradiance. The map's share rises on a smoothstep curve |
+| Broad reflection | Directional light from the volume, weighted toward the reflected view direction, up to 5 m, and the map's specular light beyond 8 m, with the same fade between them. The two disagree (#112, acceptance criterion 5) |
 | Glossy reflection | The screen tracer with blue-noise sampling, bright-surface steering, motion-compensated history, volume transmission on off-screen misses, and volume indirect light on on-screen hits. At the default thresholds its share falls from full at roughness 0.40 to zero at 0.50 |
-| Diffuse surface past the read's reach (7.5 m) | The map's irradiance from its full store, as before #191 |
+| Diffuse surface beyond 8 m | The map's irradiance from its full store, as before #191 |
 
 Three grids have cell widths of 0.25, 0.5 and 1 m. Each receiver uses a reach of 16 cells per axis. The two inner grids store 16 cells per axis. The outer grid stores 18, including one guard cell on every face ([issue #25](https://github.com/alexispurslane/tertius/issues/25)). The grids follow the camera in whole cells aligned with its reference frame.
 
-The outer receiver weight follows the continuous camera position. It fades from full at 6.5 m to zero at 7.5 m, measured along the axis where the surface is farthest from the camera. Its normal offset and interpolation footprint fit inside the guard at every grid snap. Diffuse light, broad reflections and environment transmission share this weight. The inner grids keep their previous snapped weights. Lighting groups remain aligned to the grid center, so the outer guard adds partial groups without moving the central groups.
+The outer receiver weight follows the continuous camera position. It fades from full at 6.5 m to zero at 7.5 m, measured along the axis where the surface is farthest from the camera. Its normal offset and interpolation footprint fit inside the guard at every grid snap. Until #191, diffuse light, broad reflections and environment transmission shared this weight. Since #191, diffuse light and broad reflections use the map's fade from 5 to 8 m while the border carries the far light, and the environment transmission keeps this weight. The inner grids keep their previous snapped weights. Lighting groups remain aligned to the grid center, so the outer guard adds partial groups without moving the central groups.
 
 At 1920 × 1080 on the Linux RTX 2000 Ada, five paired hallway runs measured +0.166 ms (2.6%) in the median sum of GPU pass times per frame and +0.170 ms in p95. The light-volume pass grows by 0.111 ms. The buffer grows by 1,903,360 bytes to 15,291,200 bytes. The hallway nose-wall drop at frames 1064–1065 falls from 16.13 to 0.59 levels on the 0–255 display-luma scale. Remaining environment-map steps are tracked by [issue #26](https://github.com/alexispurslane/tertius/issues/26). [Report and matched films](https://github.com/alexispurslane/tertius/tree/main/docs/research/outer-grid-guard).
 
