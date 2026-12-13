@@ -2,6 +2,8 @@
 
 This is the design of epic `ter-kh4g`. The screen walk learns where each surface's solid really ends, from a second depth layer of back faces. The research behind every decision is in [docs/research/back-face-depth-layer](https://github.com/alexispurslane/tertius/blob/main/docs/research/back-face-depth-layer/README.md). This document says what to build. The tickets say in which order.
 
+Since #256 (2026-12-13) no screen walk reads the layer: the reflection rays trace the ray scene with hardware ray queries. The depth pyramid shrank to its finest level, the pixel slabs (`pixel_slab.comp`), which contact occlusion reads.
+
 Status on 2026-11-15: settled for the build. The research of stage 2 is merged, and the tickets of "The order of the work" build this design.
 
 ## The terms

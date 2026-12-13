@@ -10,13 +10,13 @@ The light volume gives all the diffuse indirect light (#18). Its finest cells ar
 
 - The **open share** of a pixel is the share of its diffuse indirect light that reaches its surface point after geometry within the radius blocks its part. Each direction above the surface counts with its cosine to the surface's geometric normal. It runs from 0 (all blocked) to 1 (nothing blocks).
 - The **radius** is the world distance around the surface point inside which geometry counts as a blocker: 0.25 m, one finest cell of the light volume. The volume blocks light at larger distances.
-- A **slab** is one texel of the depth pyramid's finest level: an interval of inverse view depth, front and back, that counts as solid. The back comes from the back-face pass.
+- A **slab** is one texel of the pixel slabs (`pixel_slab.comp`), the depth pyramid's finest level before #256: an interval of inverse view depth, front and back, that counts as solid. The back comes from the back-face pass.
 - A **slice** is the plane through the surface point that holds one screen direction and the view ray.
 - A **draw** is one rendered frame since the last reset of the histories.
 
 ## The design
 
-One compute dispatch, `contact_occlusion.comp`, runs once per render pixel after the depth pyramid. It does the horizon integral of GTAO (Jimenez and others, 2016, "Practical Realtime Strategies for Accurate Indirect Occlusion"), in six steps, chosen for a small radius and a renderer without a denoiser.
+One compute dispatch, `contact_occlusion.comp`, runs once per render pixel after the pixel slabs. It does the horizon integral of GTAO (Jimenez and others, 2016, "Practical Realtime Strategies for Accurate Indirect Occlusion"), in six steps, chosen for a small radius and a renderer without a denoiser.
 
 1. **Slices.** Each pixel walks 2 slices per draw, spread evenly over half a turn from the blue noise's angle, so the angles turn in every draw. `RendererOptions.ContactOcclusionSlices` sets the count from 1 to 4.
 2. **Steps.** Each side of a slice takes 4 steps, at the squares of evenly spaced fractions of the radius on the screen, from a blue-noise offset. Each step reads one slab of the finest level. A step keeps the steepest direction from the point to the part of the slab within the radius.
@@ -25,7 +25,7 @@ One compute dispatch, `contact_occlusion.comp`, runs once per render pixel after
 5. **The edge.** A blocker's weight falls to 0 over the last 20 % of the radius, so a blocker that crosses the radius fades instead of popping. The falloff also gives a slab whose front lies outside the radius almost no weight, because the line from the point enters that slab at the radius. So a thin pole in front of a far wall leaves no dark halo on the wall, whatever the pole's back gives: the mutant that gives every slab an endless back survived every test (mutant S08 in the research record).
 6. **The history.** The pass blends the share into a history of at most 8 draws, reprojected through the four taps of the surface test with `HISTORY_READER`, the accumulator's tap rule. A pixel without history takes the new share alone. The share does not go through the accumulator, `TemporalSignal`: that keeps a sample, two fast histories and a slow history of light per part in a pass of its own, rescales them by the exposure and clamps one into the other's box. A share from 0 to 1 needs none of that, so its blend stays in the dispatch that computes it.
 
-The composite multiplies only the diffuse indirect light by the open share: the environment's light and the light volume's, after `applyLightVolume`. Direct light keeps its shadow maps, glossy reflections keep the screen tracer, and emitted light does not change. Without the screen tracer there is no depth pyramid, no pass and no change.
+The composite multiplies only the diffuse indirect light by the open share: the environment's light and the light volume's, after `applyLightVolume`. Direct light keeps its shadow maps, glossy reflections keep the screen tracer, and emitted light does not change. Without the screen tracer there are no pixel slabs, no pass and no change.
 
 ### The images and their coherence
 
