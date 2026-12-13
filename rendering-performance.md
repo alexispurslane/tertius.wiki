@@ -72,6 +72,10 @@ Main at `48770f00d` on aleph, render scale 2/3, output 1920 × 1080, step stamps
 
 The reflections are the leaving light pass, the reflection rays, the trace's resolve, the reflection share and the specular accumulation. The shadows are the shadow maps and the local shadows. The direct light is the direct pass plus key and fill. Main's heaviest timed scene leaves 1.8 ms of the 8.6 ms free. The shares are not set yet.
 
+### Made by the user on 2026-12-13
+
+12. The rough reflections of [#281](https://github.com/alexispurslane/tertius/issues/281) may overrun the 8.6 ms budget, this once. The user: "D2 is so so close, it might be worth blowing the budget *just this once*, and letting dynamic scaling take care of dealing with it?" The dynamic render scale absorbs the overrun. On aleph at render scale 2/3, 10 interleaved runs per arm with the GPU lock held alone, the deck took 8.724 ms on PR #324's engine against 8.474 ms on main `5aa68b372`: **+0.250 ms**, with every run apart. Of that, 0.16 ms is in the trace's resolve and 0.09 ms in the reflection rays (`ScreenTraceSetting.cs`, ARCHITECTURE.md "The rays' core"). The exception covers this change only. Later changes meet the budget again, and the reflections' share, when it is set, starts from this cost. (User, 2026-12-13)
+
 ## The techniques
 
 A profile chooses from these, by the limiter of each pass:
