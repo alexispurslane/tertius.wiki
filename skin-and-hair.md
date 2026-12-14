@@ -77,7 +77,7 @@ Not in scope, by the user's list: an eye material, two specular lobes for skin, 
 
 Made at the fix of Part 4's darkened cards (`ter-qsfz`), and so numbered after the decisions below:
 
-33. (Since #256 on 2026-12-13 no pass reads the card number: the screen walk that left out the receiver's own card is gone. Issue #335 decides whether to remove the number or to give it a reader.) Under the screen-space light, a hair receiver's own card blocks nothing: its own surface blocks no sector, and a step whose pixel carries the receiver's card is left out, at any bend of the card. Other cards, other instances and other surfaces still block it and give it their bounce. A curl that folds back over its own card never shades it. (User, 2026-10-27, option A of `ter-qsfz`; user, 2026-10-31, design A of `ter-3yy5`, the card number) A card is a connected strip of triangles, and the G-buffer writes a hair pixel's card, mixed with its instance, into the shading target's 13 spare bits ("The card number"). Reason: half of a turned card's own points lie above the plane of a hair pixel's fiber normal, so they blocked its hemisphere, and a card turned 40° about its strand shaded 7% darker than one that faces the eye: the card planes showed. The first rule took the card as the plane at right angles to the pixel's geometric normal, which covers only flat cards: on a smooth-shaded strip that bends, the interpolated normal leans off the triangle and the next segment lies off the plane, so a card bent by 15° to each side of its ridge shaded 8% darker again. Declined: a cone of half angle θ around the card's plane, which also skips the other cards within θ, sin²θ of the cosine-weighted light, 33% at 35°.
+33. (History since 2026-12-13: #256 removed the screen walk that left out the receiver's own card, and #335 removed the card number, because no ray needs it. The rays query the ray scene's triangles from an origin off the surface, so a ray leaves a flat card without a hit on it, and a ray that hits a bent card's other part hits a real surface of strands. With the probes off, a hair card turned 40° about its strand shines as the card that faces the eye, ratio 1.0000. With the probes on it is 4 to 11 % darker, because the probes trace no ray below the card's geometric plane, which a card's name would not change: #366.) Under the screen-space light, a hair receiver's own card blocks nothing: its own surface blocks no sector, and a step whose pixel carries the receiver's card is left out, at any bend of the card. Other cards, other instances and other surfaces still block it and give it their bounce. A curl that folds back over its own card never shades it. (User, 2026-10-27, option A of `ter-qsfz`; user, 2026-10-31, design A of `ter-3yy5`, the card number) A card is a connected strip of triangles, and the G-buffer writes a hair pixel's card, mixed with its instance, into the shading target's 13 spare bits ("The card number"). Reason: half of a turned card's own points lie above the plane of a hair pixel's fiber normal, so they blocked its hemisphere, and a card turned 40° about its strand shaded 7% darker than one that faces the eye: the card planes showed. The first rule took the card as the plane at right angles to the pixel's geometric normal, which covers only flat cards: on a smooth-shaded strip that bends, the interpolated normal leans off the triangle and the next segment lies off the plane, so a card bent by 15° to each side of its ridge shaded 8% darker again. Declined: a cone of half angle θ around the card's plane, which also skips the other cards within θ, sin²θ of the cosine-weighted light, 33% at 35°.
 
 Made after a side-by-side capture of the test head (`ter-t2w6`):
 
@@ -299,11 +299,11 @@ The shading target's channels:
 |---|---|---|---|
 | R, G | 0 | 0 | The strand's octahedral code, 8 bits each |
 | B, bit 0 | The light mark | The light mark | The light mark |
-| B, bits 1 to 7 | 0 | 0 | The card code's bits 0 to 6 |
+| B, bits 1 to 7 | 0 | 0 | 0 |
 | A, bits 0 and 1 | 0 | 1 | 2 |
-| A, bits 2 to 7 | 0 | 0 | The card code's bits 7 to 12 |
+| A, bits 2 to 7 | 0 | 0 | 0 |
 
-Since `ter-vtc7`, bit 0 of B holds the light mark: 1 where the pixel's entity holds a light, else 0 (docs/plans/screen-space-illumination.md, "The bounce source"). Since `ter-3yy5`, the 13 bits above the light mark and the model's code hold a hair pixel's card code ("The card number"). `lightModelAndCardWords` in `frame.glsl` writes B and A, and `lightMarkOfWord`, `modelOfWord` and `cardOfWords` read them; `CardCode.Channels` and `CardCode.Read` are the C# twins.
+Since `ter-vtc7`, bit 0 of B holds the light mark: 1 where the pixel's entity holds a light, else 0 (docs/plans/screen-space-illumination.md, "The bounce source"). From `ter-3yy5` to #335, the 13 bits above the light mark and the model's code held a hair pixel's card code ("The card number"). Since #335 they are 0. `lightAndModelWords` in `frame.glsl` writes B and A, and `lightMarkOfWord` and `modelOfWord` read them.
 
 ```glsl
 // The strand's octahedral code (docs/plans/skin-and-hair.md, "The shading target"). StrandCode is the C# twin. floor(x + 0.5)
@@ -547,7 +547,7 @@ A hair card is a sheet of strands with no back (decision 32). So a hair material
 |---|---|
 | G-buffer | Draws both sides of the card. Writes n_f as the shading normal, the card's vertex normal turned toward the eye as the geometric normal, the strand's code and 2 into the shading target, and metallic 0 |
 | Direct light | `hairResponse` for each light, which it takes from either side of its card. Its shadow lookups use the geometric normal turned toward the light. |
-| Occlusion and bounce | Around n_f. Its own card blocks nothing (decision 33): its own surface blocks no sector, and a step whose pixel carries its card code is left out. Other cards, other instances and other surfaces block and bounce as for any surface |
+| Occlusion and bounce | Around n_f. Until #256, its own card blocked nothing (decision 33): its own surface blocked no sector, and a step whose pixel carried its card code was left out. Other cards, other instances and other surfaces block and bounce as for any surface |
 | Ambient light | `ambientTerms` at n_f, with the occlusion and the bounce |
 | Reflections | As any surface, along the dominant direction about n_f, with the surface fade against the card's normal. A ray whose cosine with the card's normal is 0 or less traces nothing, and the pixel keeps the ambient pass's reflection (decision 35) |
 | Transparent (fringe) | The same functions, forward, with an occlusion of 1 and a bounce of 0 |
@@ -555,7 +555,9 @@ A hair card is a sheet of strands with no back (decision 32). So a hair material
 
 ### The card number
 
-A hair pixel's own card is the set of pixels that its card's triangles cover, at any bend of the card. Four steps carry it from the mesh to the occlusion sectors pass (decision 33):
+History: #335 removed the card number on 2026-12-13, with its vertex attribute, its code and its bits in the shading target (decision 33). A `GpuVertex` is 48 bytes again, and a `GpuDeformVertex` 80. The rest of this section records the design as it stood from `ter-3yy5` to #335.
+
+A hair pixel's own card is the set of pixels that its card's triangles cover, at any bend of the card. Four steps carried it from the mesh to the occlusion sectors pass (decision 33):
 
 1. `UploadQueue.AddMesh` numbers the cards of every mesh, on the caller's thread (`MeshCards.Number`), and builds each GPU vertex with its card (`StagedMesh.Of`). A card is a connected strip of triangles: two triangles lie on one card when a chain of triangles joins them, each with a vertex position of the next. So a strip whose exporter splits its vertices at a sharp bend or a seam, with one position and two normals, stays one card. The cards count from 0 in the order of their first triangles. The renderer does not know which material a mesh draws with, so it numbers every mesh.
 2. Separate cards share no vertex, so every vertex of a triangle carries the triangle's card: `GpuVertex.Card`, a `uint` at offset 48 of the 52-byte vertex of the global vertex buffer, at location 4. The deform vertices carry it into the deformed copies (`GpuDeformVertex.Card`).
@@ -1002,7 +1004,7 @@ The existing GPU tests of glass, puffs and the transparent pass pass unchanged i
 
 `BounceLightShaderTests` (existing, GPU): `TheSectorPassGathersWhatTheCSharpCopyGathersForAHairReceiver`, a hair card turned 40° on the corner's floor, pins the sectors pass at three hair receivers to the C# copy with its `OwnCard` and the card codes that the shading target holds.
 
-Added by `ter-3yy5`, the card number:
+Added by `ter-3yy5`, the card number, and removed with it by #335:
 
 - `MeshCardsTests` (C#): `EachConnectedStripIsOneCardAndEachTriangleTakesItsStripsNumber`, `TrianglesThatMeetOnlyAtVerticesOfOnePositionAreOneCard`, `CardsAreNumberedInTheOrderOfTheirFirstTriangles`.
 - `CardCodeTests` (C#): `TheCardsOfOneInstanceHaveDistinctCodesUpToEightThousandOneHundredNinetyTwoCards`, `OneCardOfTwoInstancesHasTwoCodes`, `TheCardsOfNeighborInstancesLieFarApartInTheCodes`, `AHairPixelsChannelsGiveBackItsCodeItsLightMarkAndItsModel`, `APixelOfAnotherModelHasNoCard`.
@@ -1052,7 +1054,7 @@ At 1920 × 1080, 2,073,600 pixels:
 | The kernel buffer | 33 × 16 B, room for 16 taps per side, and 4 B for the width scale | 532 B |
 | `GpuMaterial` | Unchanged: the new fields take its padding | 0 |
 | `PreparedInstance.Alpha`, on the CPU | 8 B × 20,000 instances | 160 KB |
-| The card number, `ter-3yy5` | 4 B per static vertex and per region vertex, 16 B per deform vertex | 0.08 MB for a mesh of 20,000 vertices; if it deforms, 0.32 MB more once and 0.08 MB per deformed instance |
+| The card number, `ter-3yy5`, removed by #335 | 4 B per static vertex and per region vertex, 16 B per deform vertex | 0.08 MB for a mesh of 20,000 vertices; if it deforms, 0.32 MB more once and 0.08 MB per deformed instance |
 
 At 3840 × 2160 the images take four times as much: 33.2 MB and 132.7 MB.
 

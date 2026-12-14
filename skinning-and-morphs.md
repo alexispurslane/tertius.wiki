@@ -451,7 +451,7 @@ where
 
 `DeformPushConstants` is the 8-byte C# struct of the push block.
 
-Changed by ter-3yy5 (2026-10-31): `DeformVertex` ends with `uint card`, the vertex's card number (docs/plans/skin-and-hair.md, "The card number"). It has 84 bytes of fields, padded to 96. A vertex of the region is a 52-byte `GpuVertex` with the card after `texCoord`, and `deform.comp` writes it as 13 words. The sizes of 80 and 48 bytes in this plan describe the layouts before that change. ARCHITECTURE.md, "Skinning and morph targets", holds the current sizes.
+Changed by ter-3yy5 (2026-10-31): `DeformVertex` ends with `uint card`, the vertex's card number (docs/plans/skin-and-hair.md, "The card number"). It has 84 bytes of fields, padded to 96. A vertex of the region is a 52-byte `GpuVertex` with the card after `texCoord`, and `deform.comp` writes it as 13 words. #335 (2026-12-13) removed the card again, so the sizes of 80 and 48 bytes in this plan hold once more, and `deform.comp` writes 12 words. ARCHITECTURE.md, "Skinning and morph targets", holds the current sizes.
 
 ### The pass
 
