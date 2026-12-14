@@ -40,6 +40,7 @@ The wiki holds Tertius design documents. GitHub Issues and the [Tertius project]
 | Renderer snapshot tests | [[renderer-snapshot-tests]] |
 | Rendering performance | [[rendering-performance]] |
 | Rendering upgrade | [[rendering-upgrade]] |
+| Screen-probe continuity and corners | [[screen-probe-continuity]] |
 | Screen-space artifacts: correct reflections and screen-space light before more optimization | [[screen-space-artifacts]] |
 | Bounce light | [[screen-space-illumination]] |
 | Screen-space reflections | [[screen-space-reflections]] |
