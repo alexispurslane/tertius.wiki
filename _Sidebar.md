@@ -30,6 +30,7 @@
 - [[Particles: puffs|particles]]
 - [[Parts|parts]]
 - [[PBR BRDF|pbr-brdf]]
+- [[Planetary terrain: cooked cube-sphere quadtrees from surface to orbit|planetary-terrain]]
 - [[Queries and sensors|queries-and-sensors]]
 - [[Rails components|rails-components]]
 - [[Real physics in every test|real-physics-in-tests]]
